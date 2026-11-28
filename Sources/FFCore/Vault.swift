@@ -81,6 +81,8 @@ public struct Resource: Hashable, Sendable {
     public enum Kind: Sendable { case url, repo, folder, file, note, other }
 
     public var label: String
+    /// The text of the list item around its link, for a small line below the label. Empty when there is none.
+    public var detail = ""
     public var kind: Kind
     /// A web or other address (`url`, `other`), an absolute path (`repo`, `folder`, `file`),
     /// or a note's path inside its vault without `.md` (`note`).
@@ -114,15 +116,17 @@ public struct Resource: Hashable, Sendable {
     }
 
     /// A list item that is one link: `[label](target)`, `[[Note]]`, `[[Note|label]]`, or a bare web address.
-    /// Text around the link stays in the label. Nil for an item with no link, with several links, with a picture,
+    /// The link's text is the label and the text around the link is the detail. Nil for an item with no link, with several links, with a picture,
     /// or with a link to a heading on the same card (`#id`).
     init?(item: String) {
         let links = item.matches(of: #/\[([^\]]*)\]\((<[^>]*>|[^)\s]*)\)/#)
         let notes = item.matches(of: #/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]/#)
         if links.count == 1, notes.isEmpty, let m = links.first, !item[..<m.range.lowerBound].hasSuffix("!"), !m.2.hasPrefix("#") {
-            self.init(label: item.replacingCharacters(in: m.range, with: m.1), target: String(m.2))
+            self.init(label: String(m.1), target: String(m.2))
+            detail = Self.detail(of: item, without: m.range)
         } else if notes.count == 1, links.isEmpty, let m = notes.first, !item[..<m.range.lowerBound].hasSuffix("!") {
-            self.init(label: item.replacingCharacters(in: m.range, with: m.2 ?? m.1), target: String(m.1))
+            self.init(label: String(m.2 ?? m.1), target: String(m.1))
+            detail = Self.detail(of: item, without: m.range)
             kind = .note
             location = String(m.1)
         } else if item.wholeMatch(of: #/https?:\/\/\S+/#) != nil {
@@ -130,6 +134,12 @@ public struct Resource: Hashable, Sendable {
         } else {
             return nil
         }
+    }
+
+    /// The item without its link, and without the dash or colon that joined the two.
+    private static func detail(of item: String, without link: Range<String.Index>) -> String {
+        [item[..<link.lowerBound], item[link.upperBound...]]
+            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \t—–-:·,|")) }.filter { !$0.isEmpty }.joined(separator: " ")
     }
 }
 

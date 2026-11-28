@@ -120,6 +120,17 @@ func installHotKey() -> Bool {
                                GetApplicationEventTarget(), 0, &ref) == noErr
 }
 
+// launchd runs the app with --jobs each morning. The app runs the job script because macOS gives the
+// Dropbox folder to an app the owner allowed, not to a background script.
+if CommandLine.arguments.contains("--jobs") {
+    guard let script = Bundle.main.url(forResource: "deck-jobs", withExtension: "sh"), let job = try? Process.run(script, arguments: []) else {
+        FileHandle.standardError.write(Data("No deck-jobs.sh in the app. Build the app with scripts/make-app.sh.\n".utf8))
+        exit(1)
+    }
+    job.waitUntilExit()
+    exit(job.terminationStatus)
+}
+
 MainActor.assumeIsolated {
     let delegate = AppDelegate()
     NSApplication.shared.delegate = delegate

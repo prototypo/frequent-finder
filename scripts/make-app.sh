@@ -53,6 +53,7 @@ rm -rf "$DECK"
 mkdir -p "$DECK/Contents/MacOS" "$DECK/Contents/Resources"
 cp "$BIN/FrequentFinderDeck" "$DECK/Contents/MacOS/"
 cp Resources/AppIcon.icns "$DECK/Contents/Resources/"
+cp scripts/deck-jobs.sh "$DECK/Contents/Resources/"
 cat > "$DECK/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

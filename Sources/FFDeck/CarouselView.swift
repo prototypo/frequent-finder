@@ -101,7 +101,7 @@ struct CardView: View {
                     Text("Nothing scheduled yet.").font(.title2).opacity(0.8)
                 } else {
                     // A side card shows its project but takes no clicks: a click there brings it to the middle.
-                    DetailView(groups: model.groups(of: card), isHero: isHero).allowsHitTesting(isHero)
+                    DetailView(groups: model.groups(of: card), twoColumns: card?.property("columns") == "2", isHero: isHero).allowsHitTesting(isHero)
                 }
             }
             .padding(44)
@@ -127,6 +127,7 @@ struct CardView: View {
         guard let card else { return NSFullUserName().uppercased() }
         let items = [card.human, card.claude].compactMap { $0 }.flatMap(\.sections).map(\.resources.count).reduce(0, +)
         return (items == 1 ? "1 ITEM" : "\(items) ITEMS") + (card.property("status") == "paused" ? "  ·  PAUSED" : "")
+            + (card.property("updated").map { "  ·  UPDATED \($0.uppercased())" } ?? "")
     }
 }
 
@@ -134,33 +135,22 @@ struct CardView: View {
 struct DetailView: View {
     @Environment(DeckModel.self) private var model
     let groups: [CardGroup]
+    /// The note has `columns: 2`: its groups go side by side, in two columns.
+    let twoColumns: Bool
     let isHero: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        if groups.isEmpty { Text("Nothing here yet. Use the gear to add items in Obsidian.").opacity(0.8) }
-                        ForEach(groups) { group in
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack(spacing: 10) {
-                                    Text(group.title.uppercased()).tracking(1.5).opacity(0.65)
-                                    if group.fromClaude {
-                                        Text("From Claude")
-                                            .padding(.horizontal, 8)
-                                            .padding(.vertical, 2)
-                                            .background(.white.opacity(0.2), in: .capsule)
-                                    }
-                                }
-                                .font(.system(size: 13, weight: .semibold))
-                                ForEach(group.lines) { line in
-                                    LineView(line: line, vault: model.vault(group.fromClaude), isHero: isHero)
-                                }
-                            }
+                    if twoColumns, groups.count > 1 {
+                        HStack(alignment: .top, spacing: 36) {
+                            column(groups[..<split])
+                            column(groups[split...])
                         }
+                    } else {
+                        column(groups[...])
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .onChange(of: model.row) { _, row in
                     if isHero { withAnimation(glide) { proxy.scrollTo("row \(row)") } }
@@ -178,6 +168,45 @@ struct DetailView: View {
         }
         .font(.system(size: 19))
     }
+
+    /// The first group of the right column: the left column takes groups until it has half of the lines.
+    private var split: Int {
+        let total = groups.map(\.lines.count).reduce(0, +)
+        var seen = 0
+        let half = groups.firstIndex { group in
+            seen += group.lines.count
+            return seen * 2 >= total
+        }
+        return min(groups.count - 1, (half ?? 0) + 1)
+    }
+
+    private func column(_ groups: ArraySlice<CardGroup>) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            if self.groups.isEmpty { Text("Nothing here yet. Use the gear to add items in Obsidian.").opacity(0.8) }
+            ForEach(groups) { group in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 10) {
+                        Text(group.title.uppercased()).tracking(1.5).opacity(0.65)
+                        if group.fromClaude {
+                            Text("From Claude")
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2)
+                                .background(.white.opacity(0.2), in: .capsule)
+                        }
+                    }
+                    .font(.system(size: 13, weight: .semibold))
+                    ForEach(group.lines) { line in
+                        LineView(line: line, vault: model.vault(group.fromClaude), isHero: isHero)
+                    }
+                }
+                // In two columns each group is a panel, a card on the card.
+                .padding(twoColumns ? 16 : 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.white.opacity(twoColumns ? 0.1 : 0), in: .rect(cornerRadius: 14))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
 }
 
 /// One line of a note, shown as Markdown: a thing to open, a list item, a heading, a quote, code or text.
@@ -192,7 +221,7 @@ struct LineView: View {
         switch line.line {
         case .resource(let resource, let indent):
             let row = line.row ?? 0
-            RowView(label: inline(resource.label), kind: resource.kind, isSelected: isHero && row == model.row, git: model.git[resource.location])
+            RowView(label: inline(resource.label), detail: resource.detail.isEmpty ? nil : inline(resource.detail), kind: resource.kind, isSelected: isHero && row == model.row, git: model.git[resource.location])
                 .padding(.leading, CGFloat(indent) * 24)
                 // Text, not the bare number: the groups and lines around it already use numbers as their
                 // identity, and the scroll view would go to one of those instead.
@@ -333,14 +362,21 @@ struct PictureView: View {
 
 struct RowView: View {
     let label: AttributedString
+    /// A small line below the label: a headline's source and date, for example.
+    let detail: AttributedString?
     let kind: Resource.Kind
     let isSelected: Bool
     let git: GitStatus?
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol).frame(width: 26).accessibilityHidden(true)
-            Text(label).lineLimit(1).truncationMode(.middle)
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            // A row with a detail line reads as a headline; the symbol would only repeat down the list.
+            if detail == nil { Image(systemName: symbol).frame(width: 26).accessibilityHidden(true) }
+            VStack(alignment: .leading, spacing: 4) {
+                // Three lines, so a headline can be read. The middle goes first: the end of a file name says the most.
+                Text(label).fontWeight(detail == nil ? .regular : .medium).lineLimit(3).truncationMode(.middle)
+                if let detail { Text(detail).font(.system(size: 14)).opacity(0.65).lineLimit(1) }
+            }
             Spacer()
             if let git {
                 // Words and marks, not colour alone, say what state the repository is in.
