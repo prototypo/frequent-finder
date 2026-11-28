@@ -110,7 +110,7 @@ public enum VaultSetup {
             A note without it is found by its name, so a renamed note needs it.
         - Every `## Heading` is a group on the card. Use any headings.
         - A list item with one link is something to open. Text around the link is shown small below it.
-          All other Markdown is shown as written,
+          A `# ` line in a group is big text. All other Markdown is shown as written,
           in the same order: nested lists, headings from `###` down, bold, links in text, quotes, code,
           tables, and pictures (`![alt](address)` or `![[file.png]]`) on a line of their own.
         - Extended Markdown works too: `==highlight==`, `H~2~O`, `X^2^`, `~~strike~~`, `:emoji:` codes,

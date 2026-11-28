@@ -101,7 +101,7 @@ struct CardView: View {
                     Text("Nothing scheduled yet.").font(.title2).opacity(0.8)
                 } else {
                     // A side card shows its project but takes no clicks: a click there brings it to the middle.
-                    DetailView(groups: model.groups(of: card), twoColumns: card?.property("columns") == "2", isHero: isHero).allowsHitTesting(isHero)
+                    DetailView(groups: model.groups(of: card), twoColumns: card?.property("columns") == "2", allFromClaude: card?.human == nil, isHero: isHero).allowsHitTesting(isHero)
                 }
             }
             .padding(44)
@@ -137,6 +137,8 @@ struct DetailView: View {
     let groups: [CardGroup]
     /// The note has `columns: 2`: its groups go side by side, in two columns.
     let twoColumns: Bool
+    /// The card has no note of the owner's: one "From Claude" label at the bottom, not one on each group.
+    let allFromClaude: Bool
     let isHero: Bool
 
     var body: some View {
@@ -161,10 +163,13 @@ struct DetailView: View {
                     model.anchor = nil
                 }
             }
-            Text("← → project     ↑ ↓ choose     ⏎ open     E edit     esc hide")
-                .font(.system(size: 14))
-                .opacity(isHero ? 0.6 : 0)
-                .frame(maxWidth: .infinity, alignment: .trailing)
+            HStack(spacing: 16) {
+                if allFromClaude { fromClaude }
+                Spacer()
+                Text("← → project     ↑ ↓ choose     ⏎ open     E edit     esc hide")
+                    .font(.system(size: 14))
+                    .opacity(isHero ? 0.6 : 0)
+            }
         }
         .font(.system(size: 19))
     }
@@ -180,6 +185,14 @@ struct DetailView: View {
         return min(groups.count - 1, (half ?? 0) + 1)
     }
 
+    private var fromClaude: some View {
+        Text("From Claude")
+            .font(.system(size: 13, weight: .semibold))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
+            .background(.white.opacity(0.2), in: .capsule)
+    }
+
     private func column(_ groups: ArraySlice<CardGroup>) -> some View {
         VStack(alignment: .leading, spacing: 20) {
             if self.groups.isEmpty { Text("Nothing here yet. Use the gear to add items in Obsidian.").opacity(0.8) }
@@ -187,12 +200,7 @@ struct DetailView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 10) {
                         Text(group.title.uppercased()).tracking(1.5).opacity(0.65)
-                        if group.fromClaude {
-                            Text("From Claude")
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 2)
-                                .background(.white.opacity(0.2), in: .capsule)
-                        }
+                        if group.fromClaude, !allFromClaude { fromClaude }
                     }
                     .font(.system(size: 13, weight: .semibold))
                     ForEach(group.lines) { line in
@@ -238,7 +246,10 @@ struct LineView: View {
             .padding(.leading, 12 + CGFloat(indent) * 24)
             .padding(.vertical, 3)
         case .heading(let level, let text, let id):
-            let heading = Text(inline(text)).font(.system(size: level <= 3 ? 21 : 18, weight: .semibold)).padding(.top, 8)
+            // A "# " line is big text, for the one fact a group is about: the temperature on a weather panel.
+            let heading = Text(inline(text))
+                .font(.system(size: level == 1 ? 44 : level <= 3 ? 21 : 18, weight: level == 1 ? .medium : .semibold))
+                .padding(.top, level == 1 ? 0 : 8)
             // A link to "#id" in the note's text goes here.
             if let id { heading.id("#\(id)") } else { heading }
         case .quote(let text):

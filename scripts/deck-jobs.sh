@@ -8,6 +8,7 @@
 #
 #   <app>/Contents/Resources/deck-jobs.sh --install   run the jobs every day at 04:30
 #   <app>/Contents/MacOS/FrequentFinderDeck --jobs    run the jobs now
+#   scripts/deck-jobs.sh "Card Name"                  run one job now, from a terminal that may use Dropbox
 #
 # Log: ~/Library/Logs/ff-deck-jobs.log
 set -u
@@ -62,7 +63,8 @@ Rules:
 # The model reads the open web, so it gets web tools only: no files, no shell, no connectors, no user settings.
 # This filter is the other half: only headings, plain text and list items with one https link reach the card,
 # because the Deck opens a card's links (a file:// or app link from a hostile page must not get there).
-filter='s/!\[/[/g; s/\s+$//; my $t = qr/[^\[\]<>`]/;
+# The card starts at its first group: words the model puts before it are not part of the card.
+filter='$on ||= /^## /; next unless $on; s/!\[/[/g; s/\s+$//; my $t = qr/[^\[\]<>`]/;
 print "$_\n" if /^## $t+$/ || /^- $t*\[$t+\]\(https:\/\/[^\s()<>]+\)$t*$/ || (/^$t*$/ && !/:\/\//)'
 
 # macOS can refuse the Dropbox folder. Say so; an empty list of jobs would hide it.
@@ -71,6 +73,7 @@ work=$(mktemp -d) && cd "$work" || exit 1
 failed=0
 for job in "$vault"/Scheduled/*.md(N); do
     name="${job:t:r}"
+    [[ -z "${1:-}" || "$name" == "$1" ]] || continue
     # caffeinate keeps the Mac awake for the run. The alarm ends a run that hangs, so the next morning's run can start.
     answer=$(caffeinate -i perl -e 'alarm 1500; exec @ARGV' "$HOME/.local/bin/claude" -p "$rules"$'\n\nThe job:\n\n'"$(<"$job")" \
         --tools "WebSearch,WebFetch" --allowedTools "WebSearch,WebFetch" --strict-mcp-config \
@@ -82,6 +85,8 @@ for job in "$vault"/Scheduled/*.md(N); do
         failed=1
         continue
     fi
+    left_out=$(( $(print -r -- "$answer" | grep -c .) - $(print -r -- "$card" | grep -c .) ))
+    (( left_out )) && print -u2 "$(date '+%F %T') $name: left out $left_out lines that were not in the card's form."
     # Written next to the card, then moved, so the Deck never reads half a card.
     # ponytail: every job's card has two columns; read the properties from the job note when one needs another layout.
     print -r -- "---"$'\n'"type: project"$'\n'"columns: 2"$'\n'"updated: $(date '+%A %H:%M')"$'\n'"---"$'\n'"$card" > "$vault/.deck-job.tmp" \
