@@ -36,7 +36,10 @@ private func tempVaults() throws -> Vaults {
     #expect(note.properties == ["type": "project", "status": "paused", "path": "~/Code/my project"])
     #expect(note.sections.map(\.title) == ["", "Links", "Notes"])
     #expect(note.sections[0].lines == [.text("Intro line.")])
-    #expect(note.sections[1].resources.map(\.label) == ["Board for the sprint", "https://example.com/bare"])
+    #expect(note.sections[1].resources.map(\.label) == ["Board", "https://example.com/bare"])
+    // The text around a link is the small line below it, without the dash that joined the two.
+    #expect(note.sections[1].resources.map(\.detail) == ["for the sprint", ""])
+    #expect(Resource(item: "[Headline](https://example.com/a) — Reuters · 28 Nov")?.detail == "Reuters · 28 Nov")
     #expect(note.sections[1].resources.map(\.kind) == [.url, .url])
     #expect(note.sections[1].lines.last == .item(marker: "☐", text: "not a link", indent: 0))
     #expect(note.sections[2].lines == [.heading(level: 3, text: "Sub heading"), .text("Some text.")])
@@ -69,7 +72,8 @@ private func tempVaults() throws -> Vaults {
           - [not](a-link)
         ```
         """)
-    let site = Resource(label: "**Live** site now", target: "https://site.example")
+    var site = Resource(label: "site", target: "https://site.example")
+    site.detail = "**Live** now"
     #expect(note.sections.count == 1)
     #expect(note.sections[0].lines == [
         .item(marker: "•", text: "site.example", indent: 0),
@@ -91,7 +95,7 @@ private func tempVaults() throws -> Vaults {
         .code("## not a heading"),
         .code("  - [not](a-link)"),
     ])
-    #expect(note.sections[0].resources.map(\.label) == ["repo", "**Live** site now"])
+    #expect(note.sections[0].resources.map(\.label) == ["repo", "site"])
 }
 
 @Test func wikilinksAreNotes() {

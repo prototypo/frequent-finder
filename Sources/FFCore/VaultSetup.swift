@@ -104,10 +104,13 @@ public enum VaultSetup {
           - `order`: a number. Cards sort by it, then by name.
           - `icon`: an SF Symbol name for the card art.
           - `path`: the project folder.
+          - `columns`: `2` shows the groups as panels in two columns.
+          - `updated`: when a job wrote the card. The card shows it above its title.
           - `id`: the project's id in the old project list. The card finds its Kanban board in OpenPMTools by it.
             A note without it is found by its name, so a renamed note needs it.
         - Every `## Heading` is a group on the card. Use any headings.
-        - A list item with one link is something to open. All other Markdown is shown as written,
+        - A list item with one link is something to open. Text around the link is shown small below it.
+          All other Markdown is shown as written,
           in the same order: nested lists, headings from `###` down, bold, links in text, quotes, code,
           tables, and pictures (`![alt](address)` or `![[file.png]]`) on a line of their own.
         - Extended Markdown works too: `==highlight==`, `H~2~O`, `X^2^`, `~~strike~~`, `:emoji:` codes,
@@ -154,7 +157,8 @@ public enum VaultSetup {
           note in `\(human)/Projects/`. The card shows your groups with the label "From Claude".
           A name with no owner's note makes a new card. Do not repeat items the owner's note already has.
         - `Backgrounds/<Project Name>.png` (or `.jpg`, `.jpeg`, `.heic`, `.webp`): the picture for that card.
-        - `Scheduled/`: scheduled actions. The format is not decided yet.
+        - `Scheduled/<Card Name>.md`: a job. The note is questions in plain words. `scripts/deck-jobs.sh` runs
+          every job each morning and replaces `Projects/<Card Name>.md` with the answer, so do not edit that card.
 
         \(format)
 
