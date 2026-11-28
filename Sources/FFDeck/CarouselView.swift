@@ -97,8 +97,7 @@ struct CardView: View {
                     .font(.system(size: 40, weight: .semibold))
                     .lineLimit(1)
                 if card == nil {
-                    // ponytail: a placeholder; show real scheduled actions when their source is decided.
-                    Text("Nothing scheduled yet.").font(.title2).opacity(0.8)
+                    AgendaView(items: model.agenda)
                 } else {
                     // A side card shows its project but takes no clicks: a click there brings it to the middle.
                     DetailView(groups: model.groups(of: card), twoColumns: card?.property("columns") == "2", allFromClaude: card?.human == nil, isHero: isHero).allowsHitTesting(isHero)
@@ -124,7 +123,9 @@ struct CardView: View {
     }
 
     private var eyebrow: String {
-        guard let card else { return NSFullUserName().uppercased() }
+        guard let card else {
+            return "\(NSFullUserName())  ·  \(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)))".uppercased()
+        }
         let items = [card.human, card.claude].compactMap { $0 }.flatMap(\.sections).map(\.resources.count).reduce(0, +)
         return (items == 1 ? "1 ITEM" : "\(items) ITEMS") + (card.property("status") == "paused" ? "  ·  PAUSED" : "")
             + (card.property("updated").map { "  ·  UPDATED \($0.uppercased())" } ?? "")
