@@ -85,8 +85,10 @@ struct CardView: View {
 
     var body: some View {
         ZStack {
-            art(for: card, in: model)
-            Color.black.opacity(0.5)
+            let art = art(for: card, in: model)
+            art
+            // A picture is dimmed more than drawn art: white words on a painting's bright sky cannot be read.
+            Color.black.opacity(art.image == nil ? 0.5 : 0.7)
             LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .center, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 10) {
                 Text(eyebrow)

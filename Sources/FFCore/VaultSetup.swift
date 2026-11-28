@@ -157,6 +157,7 @@ public enum VaultSetup {
           note in `\(human)/Projects/`. The card shows your groups with the label "From Claude".
           A name with no owner's note makes a new card. Do not repeat items the owner's note already has.
         - `Backgrounds/<Project Name>.png` (or `.jpg`, `.jpeg`, `.heic`, `.webp`): the picture for that card.
+          Use only pictures the owner may use, and list each one in `Backgrounds/CREDITS.md`.
         - `Scheduled/<Card Name>.md`: a job. The note is questions in plain words. `scripts/deck-jobs.sh` runs
           every job each morning and replaces `Projects/<Card Name>.md` with the answer, so do not edit that card.
 
