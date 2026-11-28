@@ -1,4 +1,5 @@
 import AppKit
+import EventKit
 import FFCore
 import Observation
 
@@ -29,6 +30,9 @@ final class DeckModel {
     private(set) var art: [String: CGImage] = [:]
     /// The link to the Kanban board, by card name, for the cards that have a board.
     private(set) var boards: [String: String] = [:]
+    /// Today's events, for the first card. Nil when the app may not read the calendars. See `loadAgenda`.
+    var agenda: [AgendaItem]?
+    @ObservationIgnored let calendars = EKEventStore()
     var error: String?
     /// The id of a heading the middle card must scroll to; the card sets it back to nil.
     var anchor: String?
@@ -78,6 +82,7 @@ final class DeckModel {
 
     /// Reads off the main thread: a Dropbox file can be online-only and slow.
     func reload() {
+        Task { await loadAgenda() }
         let vaults = vaults
         Task {
             let (new, links) = await Task.detached {

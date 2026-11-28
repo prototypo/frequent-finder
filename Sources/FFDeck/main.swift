@@ -1,4 +1,5 @@
 import AppKit
+import EventKit
 import Carbon.HIToolbox
 import FFCore
 import SwiftUI
@@ -36,6 +37,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             // Setup comes before the first show, so a macOS privacy question is not under the overlay.
             await model.setUp()
             watch()
+            // macOS says when an event changes in any calendar, so the first card is always up to date.
+            NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: model.calendars, queue: .main) { [model] _ in
+                Task { await model.loadAgenda() }
+            }
             show()
         }
     }

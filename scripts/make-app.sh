@@ -68,6 +68,7 @@ cat > "$DECK/Contents/Info.plist" <<'PLIST'
     <key>CFBundleVersion</key><string>1</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>LSUIElement</key><true/>
+    <key>NSCalendarsFullAccessUsageDescription</key><string>Frequent Finder Deck shows today's events on its first card. It only reads your calendars.</string>
 </dict>
 </plist>
 PLIST
