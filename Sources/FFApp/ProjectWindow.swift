@@ -115,13 +115,30 @@ struct ProjectWindow: View {
     }
 }
 
-/// A form on top and the project's notes filling the space below it. The form shrinks to fit
-/// its rows, and scrolls when they need more room than the notes leave.
+/// A form on top and the project's notes below it, with a border between them that can be dragged.
+/// The form shrinks to fit its rows, and scrolls when they need more room than the notes leave.
 struct WithNotes<Content: View>: View {
     let project: Project
     @ViewBuilder let content: Content
     /// Height of the form's rows; nil until measured.
     @State private var formHeight: CGFloat?
+    /// The height the owner dragged the notes to, kept for every project. 0 until then: the notes fill what the form leaves.
+    @AppStorage("notesHeight") private var notesHeight = 0.0
+    /// Height of the whole view, and of the notes as shown now.
+    @State private var total: CGFloat = 0
+    @State private var shown: CGFloat = 0
+    /// The notes' height when the drag began.
+    @State private var dragStart: CGFloat?
+
+    private let borderHeight: CGFloat = 9
+
+    /// The dragged height, held between two limits: the form keeps some rows in view, and the notes
+    /// are never shorter than the space the form cannot use.
+    private var fixedHeight: CGFloat? {
+        guard notesHeight > 0, total > 0 else { return nil }
+        let least = max(NotesEditor.minHeight, total - (formHeight ?? 0) - borderHeight)
+        return min(max(notesHeight, least), max(least, total - 80 - borderHeight))
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -131,8 +148,40 @@ struct WithNotes<Content: View>: View {
                 } action: { _, height in formHeight = height }
                 .frame(maxHeight: formHeight)
                 .layoutPriority(1)
-            Divider()
+            border
             NotesEditor(project: project)
+                .frame(height: fixedHeight)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shown = $0 }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { total = $0 }
+    }
+
+    /// The line between the form and the notes. Drag it, or use the arrow keys with VoiceOver, to resize the notes.
+    private var border: some View {
+        ZStack {
+            Color.clear
+            Divider()
+        }
+        .frame(height: borderHeight)
+        .contentShape(.rect)
+        .pointerStyle(.rowResize)
+        // Global: the border moves with the drag, so its own coordinates would move under the pointer.
+        .gesture(DragGesture(coordinateSpace: .global)
+            .onChanged { drag in
+                let start = dragStart ?? shown
+                dragStart = start
+                notesHeight = max(NotesEditor.minHeight, start - drag.translation.height)
+            }
+            .onEnded { _ in
+                dragStart = nil
+                // Keep what is shown, not a height past a limit, so the next drag starts where the border is.
+                notesHeight = shown
+            })
+        .accessibilityElement()
+        .accessibilityLabel("Notes border")
+        .accessibilityHint("Makes the notes taller or shorter")
+        .accessibilityAdjustableAction { direction in
+            notesHeight = max(NotesEditor.minHeight, shown + (direction == .increment ? 40 : -40))
         }
     }
 }
@@ -145,6 +194,8 @@ struct NotesEditor: View {
     @State private var notes = ""
     @State private var editing = false
     @FocusState private var focused: Bool
+
+    static let minHeight: CGFloat = 120
 
     var body: some View {
         VStack(alignment: .leading) {
@@ -170,7 +221,7 @@ struct NotesEditor: View {
             }
         }
         .padding()
-        .frame(maxWidth: .infinity, minHeight: 120, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: Self.minHeight, maxHeight: .infinity, alignment: .topLeading)
         .onAppear {
             notes = project.notes ?? ""
             editing = notes.isEmpty
