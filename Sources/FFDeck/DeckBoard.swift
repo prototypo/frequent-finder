@@ -29,6 +29,8 @@ struct BoardTask: Identifiable {
     let priority: String?
     /// "Overdue · 12 Nov", "Today", "In 2 days"; for a finished task, "Done 26 Nov".
     let date: String?
+    /// The name of the task's project. Only the Big Board shows it.
+    var tag: String?
 }
 
 /// The Kanban boards in the Deck. `PMTCore` reads, orders and changes them: the code that came from OpenPMTools.
@@ -43,35 +45,119 @@ extension DeckModel {
     /// The middle card's Kanban board, when it has one.
     var board: Board? { board(of: card) }
 
+    /// An open task with the words OpenPMTools shows for its priority and its due day.
+    private func boardTask(_ card: Card, tag: String? = nil) -> BoardTask {
+        BoardTask(id: card.id, title: card.title, notes: card.notes,
+                  priority: card.effectivePriority(today: today)
+                      .map { "\($0.symbol) \($0.label)" + (card.isRaised(today: today) ? " (due soon)" : "") },
+                  date: card.due.map { dueText($0, today: today) }, tag: tag)
+    }
+
+    private func boardTask(_ done: ArchivedCard, tag: String? = nil) -> BoardTask {
+        BoardTask(id: done.id, title: done.title, notes: done.notes, priority: nil,
+                  date: "Done \(done.done.formatted(.dateTime.day().month(.abbreviated)))", tag: tag)
+    }
+
     /// A board's columns in the order and with the words OpenPMTools shows.
     func columns(of board: Board) -> [BoardColumn] {
         board.columns.enumerated().map { i, column in
             guard i == board.columns.count - 1 else {
-                let tasks = displayOrder(column.tasks, today: today) { $0 }.map { card in
-                    BoardTask(id: card.id, title: card.title, notes: card.notes,
-                              priority: card.effectivePriority(today: today)
-                                  .map { "\($0.symbol) \($0.label)" + (card.isRaised(today: today) ? " (due soon)" : "") },
-                              date: card.due.map { dueText($0, today: today) })
-                }
+                let tasks = displayOrder(column.tasks, today: today) { $0 }.map { boardTask($0) }
                 return BoardColumn(id: column.id, name: column.name, total: tasks.count, isDone: false, tasks: tasks)
             }
             // The last column is Done. A task that goes there is archived, and the column shows the newest of the archive.
-            let done = board.archive.sorted { $0.done > $1.done }.prefix(Self.doneShown).map {
-                BoardTask(id: $0.id, title: $0.title, notes: $0.notes, priority: nil,
-                          date: "Done \($0.done.formatted(.dateTime.day().month(.abbreviated)))")
-            }
+            let done = board.archive.sorted { $0.done > $1.done }.prefix(Self.doneShown).map { boardTask($0) }
             return BoardColumn(id: column.id, name: column.name, total: board.archive.count, isDone: true, tasks: done)
         }
     }
 
+    /// The Big Board: every board's columns joined by name, with the core's rule, and each task with its project's name.
+    /// A Done column shows the newest finished tasks of all the boards that end with that column.
+    var bigColumns: [BoardColumn] {
+        let tag = projectName
+        return boardsFile.bigBoard(today: today).map { column in
+            var tasks = column.cards.map { boardTask($0.card, tag: tag($0.project)) }
+            var total = tasks.count
+            if column.isDone {
+                let done = boardsFile.boards.filter { $0.columns.last?.name.caseInsensitiveCompare(column.name) == .orderedSame }
+                    .flatMap { board in board.archive.map { (project: board.project, task: $0) } }
+                    .sorted { $0.task.done > $1.task.done }
+                total += done.count
+                tasks += done.prefix(Self.doneShown).map { boardTask($0.task, tag: tag($0.project)) }
+            }
+            return BoardColumn(id: "big " + column.name.lowercased(), name: column.name, total: total, isDone: column.isDone, tasks: tasks)
+        }
+    }
+
+    /// The name of a board's project: its card's name, else its name in the boards file.
+    var projectName: (UUID) -> String {
+        let cards = Dictionary(projectIDs.map { ($0.value, $0.key) }, uniquingKeysWith: { first, _ in first })
+        let own = boardsFile.ownProjects
+        return { project in cards[project] ?? own.first { $0.id == project }?.name ?? "No card" }
+    }
+
+    /// The projects that have a board, by name: the ones a new task on the Big Board can go to.
+    var boardProjects: [(id: UUID, name: String)] {
+        let name = projectName
+        return boardsFile.boards.map { (id: $0.project, name: name($0.project)) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// The columns of the board that shows: the Big Board, or the middle card's board.
+    var shownColumns: [BoardColumn] { bigBoard ? bigColumns : board.map { columns(of: $0) } ?? [] }
+
+    /// The board a task is on. On the Big Board each task acts on its own board.
+    private func ownBoard(of task: String) -> Board? {
+        boardsFile.locate(task).flatMap { boardsFile.board(for: $0.project) }
+    }
+
     /// Shows the middle card's Kanban board in place of the cards, when it has one.
     func showBoard() {
-        guard let board else { return }
+        guard board != nil else { return }
+        bigBoard = false
         showsBoard = true
-        let columns = columns(of: board)
+        chooseFirstTask()
+    }
+
+    /// Shows the Big Board in place of the cards, or in place of a project's board.
+    func showBigBoard() {
+        hideBoard()
+        error = nil
+        bigBoard = true
+        showsBoard = true
+        chooseFirstTask()
+    }
+
+    private func chooseFirstTask() {
+        let columns = shownColumns
+        columnChoice = nil
         if !columns.contains(where: { $0.tasks.contains { $0.id == taskSelection } }) {
             taskSelection = columns.first { !$0.tasks.isEmpty }?.tasks.first?.id
         }
+    }
+
+    /// Opens the "new task" field. On the Big Board it is a panel that also asks for the project:
+    /// it starts with the project of the chosen task, and the up and down arrows change it.
+    func startTask() {
+        error = nil
+        if bigBoard {
+            let projects = boardProjects
+            guard !projects.isEmpty else {
+                error = "No project has a board yet."
+                return
+            }
+            let chosen = taskSelection.flatMap { boardsFile.locate($0)?.project }
+            newTaskProject = projects.contains { $0.id == chosen } ? chosen : projects.contains { $0.id == newTaskProject } ? newTaskProject : projects[0].id
+        }
+        newTaskTitle = ""
+    }
+
+    /// The next or the last project in the Big Board's "new task" panel, round the list.
+    func changeTaskProject(_ by: Int) {
+        let projects = boardProjects
+        guard !projects.isEmpty else { return }
+        let i = projects.firstIndex { $0.id == newTaskProject } ?? 0
+        newTaskProject = projects[((i + by) % projects.count + projects.count) % projects.count].id
     }
 
     /// The names a new board starts with. The last column is Done.
@@ -104,6 +190,7 @@ extension DeckModel {
 
     func hideBoard() {
         showsBoard = false
+        bigBoard = false
         newTaskTitle = nil
         taskDraft = nil
         deletingTask = nil
@@ -114,7 +201,7 @@ extension DeckModel {
     /// Deletes the middle card's whole board, with its open and finished tasks, in two steps: the first call asks,
     /// the second deletes. A deleted board cannot come back. The card then has no board, and can get a new one.
     func deleteBoard() {
-        guard let board else { return }
+        guard let board, !bigBoard else { return }
         error = nil
         guard deletingBoard else {
             deletingBoard = true
@@ -127,7 +214,7 @@ extension DeckModel {
     /// Deletes the chosen task in two steps: the first call asks, the second call deletes. A deleted task cannot come back.
     /// The choice then goes to the task that was next to it.
     func deleteTask() {
-        guard let board, let id = taskSelection, boardsFile.locate(id) != nil else {
+        guard let id = taskSelection, boardsFile.locate(id) != nil else {
             error = "Choose a task first: click it, or use the arrow keys."
             return
         }
@@ -137,11 +224,11 @@ extension DeckModel {
             return
         }
         deletingTask = nil
-        let before = columns(of: board)
+        let before = shownColumns
         let column = before.first { $0.tasks.contains { $0.id == id } }
         let place = column?.tasks.firstIndex { $0.id == id } ?? 0
         guard change({ try $0.deleteCard(id) }) else { return }
-        let after = self.board.map { columns(of: $0) } ?? []
+        let after = shownColumns
         if let same = after.first(where: { $0.id == column?.id }) {
             // The column stays the chosen one, also when its last task is gone.
             columnChoice = same.id
@@ -179,8 +266,7 @@ extension DeckModel {
 
     /// Moves the choice `dy` tasks down its column, or `dx` columns to the side. A column with no tasks is passed over.
     func chooseTask(dx: Int, dy: Int) {
-        guard let board else { return }
-        let columns = columns(of: board)
+        let columns = shownColumns
         guard let column = chosenColumn(in: columns), let c = columns.firstIndex(where: { $0.id == column.id }) else { return }
         let r = column.tasks.firstIndex { $0.id == taskSelection }
         if dy != 0, !column.tasks.isEmpty {
@@ -207,6 +293,10 @@ extension DeckModel {
     // MARK: Columns
 
     func openColumnPanel() {
+        guard !bigBoard else {
+            error = "To change a column, go to the board of a project."
+            return
+        }
         guard board != nil else { return }
         error = nil
         columnPanel = .menu
@@ -252,9 +342,9 @@ extension DeckModel {
 
     /// Moves the chosen task one column left or right. A task that goes to the last column is finished.
     /// A finished task that goes left comes back to the column next to Done.
+    /// On the Big Board the task moves on its own board: its next column can be more than one column away there.
     func moveTask(_ by: Int) {
-        guard let board else { return }
-        guard let id = taskSelection, board.columns.contains(where: { $0.tasks.contains { $0.id == id } }) || board.archive.contains(where: { $0.id == id }) else {
+        guard let id = taskSelection, let board = ownBoard(of: id) else {
             error = "Choose a task first: click it, or use the arrow keys."
             return
         }
@@ -277,9 +367,14 @@ extension DeckModel {
     /// The last column finishes it. A finished task cannot be dragged.
     @discardableResult
     func dropTask(_ id: String, to column: String, onto target: String?, below: Bool) -> Bool {
-        guard let board, board.columns.contains(where: { $0.tasks.contains { $0.id == id } }) else { return false }
+        guard let board = ownBoard(of: id), board.columns.contains(where: { $0.tasks.contains { $0.id == id } }) else { return false }
+        // On the Big Board a task can only go to a column that its own board has.
+        guard let own = board.columns.first(where: { $0.name.caseInsensitiveCompare(column) == .orderedSame }) else {
+            error = "The board of this task has no column “\(column)”."
+            return false
+        }
         var result: DropResult?
-        guard change({ result = try $0.dropCard(id, to: column, onto: target, below: below, today: today) }) else { return false }
+        guard change({ result = try $0.dropCard(id, to: own.name, onto: target, below: below, today: today) }) else { return false }
         taskSelection = id
         if result?.priorityChanged == true {
             // The drop can change the priority without a word on screen at the moment it happens; VoiceOver says it.
@@ -291,19 +386,31 @@ extension DeckModel {
 
     /// Finishes the chosen task: moves it to the last column.
     func finishTask() {
-        guard let board, let id = taskSelection, let done = board.columns.last,
+        guard let id = taskSelection, let board = ownBoard(of: id), let done = board.columns.last,
               board.columns.contains(where: { $0.tasks.contains { $0.id == id } }) else { return }
         change { try $0.moveCard(id, to: done.name) }
     }
 
     /// Adds the task typed in the "new task" field to the chosen column, and chooses it. Never to Done: then the first column.
+    /// On the Big Board it goes to the panel's project: to the column with the chosen column's name when that
+    /// project's board has one, else to its first column.
     func addTask() {
-        guard let board, let title = newTaskTitle else { return }
+        guard let title = newTaskTitle else { return }
         newTaskTitle = nil
         guard !title.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        let column = newTaskColumn(in: columns(of: board))?.name
+        let project: UUID, column: String?
+        if bigBoard {
+            guard let chosen = newTaskProject, let own = boardsFile.board(for: chosen) else { return }
+            let wanted = newTaskColumn(in: bigColumns)?.name
+            project = chosen
+            column = own.columns.dropLast().first { $0.name.caseInsensitiveCompare(wanted ?? "") == .orderedSame }?.name
+        } else {
+            guard let board else { return }
+            project = board.project
+            column = newTaskColumn(in: columns(of: board))?.name
+        }
         var id: String?
-        if change({ id = try $0.addCard(project: board.project, title: title, column: column) }) { taskSelection = id }
+        if change({ id = try $0.addCard(project: project, title: title, column: column) }) { taskSelection = id }
     }
 
     /// Applies a change to the newest contents of the boards file, and saves it with its sync stamps.

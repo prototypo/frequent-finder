@@ -104,6 +104,8 @@ struct BoardCard: View {
     let name: String
     let columns: [BoardColumn]
     let art: CardArt
+    /// This card is the Big Board: the tasks of all projects, each with its project's name.
+    var isBig = false
     @FocusState private var typing: Bool
     /// The column a dragged task is over.
     @State private var dropColumn: String?
@@ -113,14 +115,16 @@ struct BoardCard: View {
             art
             Color.black.opacity(0.75)
             VStack(alignment: .leading, spacing: 14) {
-                Text("KANBAN BOARD").font(.system(size: 15, weight: .semibold)).tracking(2).opacity(0.7)
+                Text(isBig ? "BIG BOARD" : "KANBAN BOARD").font(.system(size: 15, weight: .semibold)).tracking(2).opacity(0.7)
                 Text(name).font(.system(size: 40, weight: .semibold)).lineLimit(1)
                 HStack(alignment: .top, spacing: 16) {
                     ForEach(columns) { column in
                         self.column(column)
                     }
+                    if columns.isEmpty { Text("No project has a board yet.").font(.title2).opacity(0.8).frame(maxWidth: .infinity, maxHeight: .infinity) }
                 }
-                Text("↑ ↓ ← → choose     ⇧← ⇧→ move     ⏎ edit     D done     N new     ⌫ delete     C column     / search     ⇧⌫ delete board     ⇧↑ card")
+                Text(isBig ? "↑ ↓ ← → choose     ⇧← ⇧→ move     ⏎ edit     D done     N new     ⌫ delete     / search     B or esc back"
+                     : "↑ ↓ ← → choose     ⇧← ⇧→ move     ⏎ edit     D done     N new     ⌫ delete     C column     / search     B big board     ⇧⌫ delete board     ⇧↑ card")
                     .font(.system(size: 14))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -128,6 +132,50 @@ struct BoardCard: View {
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .padding(36)
+            // Two board cards exist while the Big Board shows; only the one in view has the panels.
+            if isBig == model.bigBoard { panels }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(isBig ? "Big Board: the tasks of all projects" : "Kanban board of \(name)")
+    }
+
+    /// The panels that open on top of the board: the task editor, the column panel, and the two "delete?" questions.
+    @ViewBuilder private var panels: some View {
+            if isBig, model.newTaskTitle != nil, let project = model.newTaskProject {
+                let projects = model.boardProjects
+                Color.black.opacity(0.55).contentShape(.rect).onTapGesture { model.newTaskTitle = nil }
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("New task").font(.system(size: 20, weight: .semibold))
+                    // The project is a word, with its place in the list: the arrows change it.
+                    HStack(spacing: 10) {
+                        Text("Project").opacity(0.7)
+                        Text(projects.first { $0.id == project }?.name ?? "").font(.system(size: 17, weight: .semibold))
+                        Text("\((projects.firstIndex { $0.id == project } ?? 0) + 1) of \(projects.count)     ↑ ↓ change").font(.system(size: 13)).opacity(0.6)
+                    }
+                    .accessibilityElement(children: .combine)
+                    TextField("Title of the task", text: Binding(get: { model.newTaskTitle ?? "" }, set: {
+                        // Only while the panel is open; a field that closes writes its text one more time.
+                        if model.newTaskTitle != nil { model.newTaskTitle = $0 }
+                    }))
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 18, weight: .medium))
+                    .padding(10)
+                    .background(.white.opacity(0.14), in: .rect(cornerRadius: 8))
+                    .focused($typing)
+                    .onSubmit { model.addTask() }
+                    .onExitCommand { model.newTaskTitle = nil }
+                    .onAppear { typing = true }
+                    Text("⏎ add the task     esc stop").font(.system(size: 13)).opacity(0.6)
+                }
+                .font(.system(size: 15))
+                .padding(22)
+                .frame(width: 520)
+                .background(Color(white: 0.12), in: .rect(cornerRadius: 14))
+                .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.25)) }
+                .shadow(color: .black.opacity(0.6), radius: 30, y: 12)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("New task")
+            }
             if let draft = model.taskDraft {
                 // The board is dim and takes no clicks while the editor is open.
                 Color.black.opacity(0.55).contentShape(.rect)
@@ -183,9 +231,6 @@ struct BoardCard: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Delete this task?")
             }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Kanban board of \(name)")
     }
 
     private func column(_ column: BoardColumn) -> some View {
@@ -199,7 +244,7 @@ struct BoardCard: View {
             .tracking(1.5)
             .opacity(0.65)
             // A new task goes to the chosen column.
-            if column.id == model.newTaskColumn(in: columns)?.id, model.newTaskTitle != nil {
+            if !isBig, !model.bigBoard, column.id == model.newTaskColumn(in: columns)?.id, model.newTaskTitle != nil {
                 TextField("New task. Return adds it, esc stops.", text: Binding(get: { model.newTaskTitle ?? "" }, set: {
                     // Only while the field is open. A field that closes writes its text one more time,
                     // and that write must not open the field again.
@@ -350,5 +395,5 @@ struct TaskTile: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    private var facts: String { [task.priority, task.date].compactMap { $0 }.joined(separator: "  ·  ") }
+    private var facts: String { [task.tag, task.priority, task.date].compactMap { $0 }.joined(separator: "  ·  ") }
 }

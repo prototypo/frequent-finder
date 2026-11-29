@@ -66,8 +66,8 @@ struct RootView: View {
                         .frame(width: width * 0.86, height: height * 0.8)
                         .clipShape(.rect(cornerRadius: 16))
                         .shadow(color: .black.opacity(0.5), radius: 40, x: 16, y: 30)
-                        .offset(y: model.showsBoard ? 0 : height)
-                        .opacity(model.showsBoard ? 1 : 0)
+                        .offset(y: model.showsBoard && !model.bigBoard ? 0 : height)
+                        .opacity(model.showsBoard && !model.bigBoard ? 1 : 0)
                         .zIndex(3)
                         .id("board \(model.index)")
                 } else if model.card?.human != nil {
@@ -77,6 +77,15 @@ struct RootView: View {
                         .offset(y: height * 0.37 + BoardTab.height / 2)
                         .id(model.index)
                         .transition(.opacity)
+                }
+                if model.bigBoard {
+                    // The Big Board comes up from below like a project's board. It has no card of its own.
+                    BoardCard(name: "All projects", columns: model.bigColumns, art: art(for: nil), isBig: true)
+                        .frame(width: width * 0.9, height: height * 0.8)
+                        .clipShape(.rect(cornerRadius: 16))
+                        .shadow(color: .black.opacity(0.5), radius: 40, x: 16, y: 30)
+                        .zIndex(3)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
                 if !model.themes.isEmpty {
                     // In the top strip of the screen, which no card covers.
@@ -120,6 +129,7 @@ struct RootView: View {
             }
             .animation(glide, value: model.index)
             .animation(glide, value: model.showsBoard)
+            .animation(glide, value: model.bigBoard)
         }
         .ignoresSafeArea()
         .foregroundStyle(.white)
@@ -237,7 +247,7 @@ struct DetailView: View {
             HStack(spacing: 16) {
                 if allFromClaude { fromClaude }
                 Spacer()
-                Text("← → project     ↑ ↓ choose     ⏎ open     E edit     T theme     / search     esc hide")
+                Text("← → project     ↑ ↓ choose     ⏎ open     E edit     T theme     / search     B big board     esc hide")
                     .font(.system(size: 14))
                     .opacity(isHero ? 0.6 : 0)
             }

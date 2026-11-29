@@ -87,6 +87,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let modifiers = event.modifierFlags.intersection([.command, .option, .control])
         if modifiers == .command, event.keyCode == kVK_ANSI_Q { NSApp.terminate(nil) }
         guard modifiers.isEmpty else { return false }
+        // The Big Board's "new task" panel: up and down change the project. Its field takes the other keys.
+        if model.bigBoard, model.newTaskTitle != nil, [kVK_UpArrow, kVK_DownArrow].contains(Int(event.keyCode)) {
+            model.changeTaskProject(Int(event.keyCode) == kVK_DownArrow ? 1 : -1)
+            return true
+        }
         // The "new task" field or the task editor is open: it takes the keys.
         if model.newTaskTitle != nil || model.taskDraft != nil || model.boardSetup != nil { return false }
         if model.showsBoard, let panel = model.columnPanel {
@@ -134,7 +139,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             case kVK_DownArrow: if !shift { model.chooseTask(dx: 0, dy: 1) }
             case kVK_UpArrow: shift ? model.hideBoard() : model.chooseTask(dx: 0, dy: -1)
             case kVK_ANSI_D: model.finishTask()
-            case kVK_ANSI_N: model.newTaskTitle = ""
+            case kVK_ANSI_N: model.startTask()
+            // B shows the Big Board, and on the Big Board it goes back.
+            case kVK_ANSI_B: model.bigBoard ? model.hideBoard() : model.showBigBoard()
             case kVK_ANSI_C: model.openColumnPanel()
             case kVK_Delete, kVK_ForwardDelete: shift ? model.deleteBoard() : model.deleteTask()
             case kVK_ANSI_Slash, kVK_ANSI_F: model.openSearch()
@@ -155,6 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case kVK_Escape: hide()
         case kVK_ANSI_E: model.edit(model.card)
         case kVK_ANSI_T: model.nextTheme()
+        case kVK_ANSI_B: model.showBigBoard()
         case kVK_ANSI_Slash, kVK_ANSI_F: model.openSearch()
         default: return false
         }
