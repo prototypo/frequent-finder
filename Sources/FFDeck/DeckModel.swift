@@ -50,6 +50,10 @@ final class DeckModel {
     var restoringHit: String?
     /// The column names typed in the "new board" panel, with commas between them. Nil when the panel is not open.
     var boardSetup: String?
+    /// The id of the column the arrows went to. It counts when no task is chosen, as in a column with no tasks.
+    var columnChoice: String?
+    /// The board's column panel: its menu, or the field for a new name. Nil when the panel is not open.
+    var columnPanel: ColumnPanel?
     /// The local day, for the words of due days and for priorities that a due day raises.
     var today = Day.today()
     /// Today's events, for the first card. Nil when the app may not read the calendars. See `loadAgenda`.
