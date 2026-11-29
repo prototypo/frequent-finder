@@ -10,7 +10,7 @@ struct RootView: View {
     var body: some View {
         GeometryReader { geo in
             let width = geo.size.width, height = geo.size.height
-            // "" is the Scheduled card; a note cannot have an empty name.
+            // "" is the Today card; a note cannot have an empty name.
             let names = [""] + model.cards.map(\.name)
             ZStack {
                 Color.black
@@ -148,6 +148,7 @@ struct RootView: View {
 
 @MainActor
 private func art(for card: ProjectCard?, in model: DeckModel) -> CardArt {
+    // The Today card had the name "Scheduled". Its art keeps that name, so its colours stay as they were.
     CardArt(name: card?.name ?? "Scheduled", symbol: symbolName(for: card), image: card.flatMap { model.art[$0.name] })
 }
 
@@ -155,7 +156,7 @@ extension RootView {
     fileprivate func art(for card: ProjectCard?) -> CardArt { FrequentFinderDeck.art(for: card, in: model) }
 }
 
-/// One card, always filled with its project. `card` is nil for the Scheduled card.
+/// One card, always filled with its project. `card` is nil for the Today card.
 struct CardView: View {
     @Environment(DeckModel.self) private var model
     let card: ProjectCard?
@@ -173,7 +174,7 @@ struct CardView: View {
                     .font(.system(size: 15, weight: .semibold))
                     .tracking(2)
                     .opacity(0.7)
-                Text(card?.name ?? "Scheduled")
+                Text(card?.name ?? "Today")
                     .font(.system(size: 40, weight: .semibold))
                     .lineLimit(1)
                 if card == nil {
@@ -187,19 +188,28 @@ struct CardView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .overlay(alignment: .topTrailing) {
-            Button {
-                model.edit(card)
-            } label: {
-                Image(systemName: "gearshape").font(.system(size: 22)).padding(10).contentShape(.rect)
+            HStack(spacing: 6) {
+                // What makes the card: Project, Prompt, Claude or Built in.
+                Text(model.kind(of: card))
+                    .font(.system(size: 13, weight: .semibold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(.white.opacity(0.2), in: .capsule)
+                    .accessibilityLabel("Card type: \(model.kind(of: card))")
+                Button {
+                    model.edit(card)
+                } label: {
+                    Image(systemName: "gearshape").font(.system(size: 22)).padding(10).contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .help("Edit in Obsidian")
+                .accessibilityLabel("Edit \(card?.name ?? "Today") in Obsidian")
             }
-            .buttonStyle(.plain)
-            .help("Edit in Obsidian")
-            .accessibilityLabel("Edit \(card?.name ?? "Scheduled") in Obsidian")
             .padding(16)
         }
         .contentShape(.rect)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(card?.name ?? "Scheduled")
+        .accessibilityLabel(card?.name ?? "Today")
     }
 
     private var eyebrow: String {

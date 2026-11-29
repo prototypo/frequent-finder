@@ -22,7 +22,7 @@ struct CardGroup: Identifiable {
 @MainActor @Observable
 final class DeckModel {
     private(set) var cards: [ProjectCard] = []
-    /// 0 is the Scheduled card. Card `n` is `cards[n - 1]`.
+    /// 0 is the Today card. Card `n` is `cards[n - 1]`.
     private(set) var index = 0
     /// The chosen row of the middle card.
     var row = 0
@@ -72,6 +72,8 @@ final class DeckModel {
     /// The names of all themes, and the current one. A theme gives each card its picture; see `Vaults.themePictures`.
     private(set) var themes: [String] = []
     private(set) var theme: String?
+    /// The names of the prompt notes in `Scheduled/`. A card with one of these names is a prompt card.
+    private(set) var jobs: [String] = []
     var error: String?
     /// The id of a heading the middle card must scroll to; the card sets it back to nil.
     var anchor: String?
@@ -94,6 +96,9 @@ final class DeckModel {
         return (project.isEmpty ? [] : [(NoteSection(title: "Project", lines: project), false)])
             + (card.human?.sections ?? []).map { ($0, false) } + (card.claude?.sections ?? []).map { ($0, true) }
     }
+
+    /// The word for what makes a card, for its corner. The Today card is part of the app.
+    func kind(of card: ProjectCard?) -> String { card?.kind(jobs: jobs).rawValue ?? "Built in" }
 
     func groups(of card: ProjectCard?) -> [CardGroup] {
         var row = 0
@@ -140,13 +145,13 @@ final class DeckModel {
         Task { await loadAgenda() }
         let vaults = vaults
         Task {
-            let (new, ids, file, pictures, themes, theme) = await Task.detached {
+            let (new, ids, file, pictures, themes, theme, jobs) = await Task.detached {
                 let cards = vaults.loadCards()
                 // A broken or missing project list only means no card finds its board by name.
                 let config = (try? ConfigStore().load()) ?? Config()
                 let ids = Dictionary(cards.compactMap { card in card.projectID(in: config).map { (card.name, $0) } }, uniquingKeysWith: { first, _ in first })
                 // A boards file that cannot be read keeps the boards as they were.
-                return (cards, ids, try? BoardsStore().load(), vaults.pictures(for: cards), vaults.themeNames(), vaults.currentTheme())
+                return (cards, ids, try? BoardsStore().load(), vaults.pictures(for: cards), vaults.themeNames(), vaults.currentTheme(), vaults.jobNames())
             }.value
             today = Day.today()
             if let file, file != boardsFile { boardsFile = file }
@@ -160,6 +165,7 @@ final class DeckModel {
             self.pictures = pictures
             if themes != self.themes { self.themes = themes }
             if theme != self.theme { self.theme = theme }
+            if jobs != self.jobs { self.jobs = jobs }
             if board == nil, !bigBoard { hideBoard() }
             if new != cards {
                 let name = card?.name
@@ -231,7 +237,7 @@ final class DeckModel {
     func vault(_ fromClaude: Bool) -> URL { fromClaude ? vaults.claude : vaults.human }
 
     /// Opens a card's note in Obsidian: the owner's note when there is one, else the AI's.
-    /// The Scheduled card has no note yet, so it opens the AI's vault, where `Scheduled/` is.
+    /// The Today card has no note, so it opens the AI's vault.
     func edit(_ card: ProjectCard?) {
         open {
             guard let card else { return try Launcher.open(Vaults.obsidianURL(vault: vaults.claude)) }

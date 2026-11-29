@@ -255,11 +255,11 @@ public enum CLI {
             return names.map { $0 == current ? "\($0)\t(current)" : $0 }.joined(separator: "\n")
         case "jobs":
             try expect(rest.isEmpty)
-            let jobs = jobNames(vaults)
+            let jobs = vaults.jobNames()
             return jobs.isEmpty ? "No jobs. A job is a note in the Scheduled folder of the FF Claude vault." : jobs.joined(separator: "\n")
         case "job":
             try expect(rest.count == 1)
-            guard let job = jobNames(vaults).first(where: { $0.caseInsensitiveCompare(rest[0]) == .orderedSame }) else {
+            guard let job = vaults.jobNames().first(where: { $0.caseInsensitiveCompare(rest[0]) == .orderedSame }) else {
                 throw FFError.notInList("job '\(rest[0])'")
             }
             try runJob(job, vaults: vaults)
@@ -304,13 +304,6 @@ public enum CLI {
             lines += group.lines.compactMap(text).map { "  " + $0 }
         }
         return lines.joined(separator: "\n")
-    }
-
-    /// The jobs: the notes in `Scheduled` of the AI's vault, by name.
-    private static func jobNames(_ vaults: Vaults) -> [String] {
-        ((try? FileManager.default.contentsOfDirectory(at: vaults.claude.appendingPathComponent("Scheduled"), includingPropertiesForKeys: nil)) ?? [])
-            .filter { $0.pathExtension == "md" }.map { $0.deletingPathExtension().lastPathComponent }
-            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
     /// Runs the job script that is in the installed Deck app, for one job, and waits for it.
