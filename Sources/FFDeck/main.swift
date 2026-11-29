@@ -219,6 +219,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case kVK_Escape: hide()
         case kVK_ANSI_E: model.edit(model.card)
         case kVK_ANSI_T: model.nextTheme()
+        case kVK_ANSI_R: if !event.isARepeat { model.runCard() }
         case kVK_ANSI_B: model.showBigBoard()
         // A project whose board was deleted gets it back.
         case kVK_ANSI_U: model.undeleteBoard()
@@ -262,7 +263,8 @@ if CommandLine.arguments.contains("--jobs") {
     let job = Process()
     job.executableURL = Bundle.main.url(forResource: "deck-jobs", withExtension: "sh")
     // The script learns from the app where the AI's vault is.
-    job.environment = ProcessInfo.processInfo.environment.merging(["FF_CLAUDE_VAULT": Vaults.standard.claude.path]) { _, new in new }
+    job.environment = ProcessInfo.processInfo.environment
+        .merging(["FF_CLAUDE_VAULT": Vaults.standard.claude.path, "FF_HUMAN_VAULT": Vaults.standard.human.path]) { _, new in new }
     guard job.executableURL != nil, (try? job.run()) != nil else {
         FileHandle.standardError.write(Data("No deck-jobs.sh in the app. Build the app with scripts/make-app.sh.\n".utf8))
         exit(1)

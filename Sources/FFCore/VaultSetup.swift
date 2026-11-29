@@ -50,7 +50,7 @@ public enum VaultSetup {
                 // One theme that needs no picture files, so the theme list is not empty.
                 files["Themes/Colours.md"] = coloursTheme
             }
-            for folder in isHuman ? ["Projects"] : ["Projects", "Backgrounds", "Themes", "Scheduled"] {
+            for folder in isHuman ? ["Projects", "Scripts"] : ["Projects", "Backgrounds", "Themes", "Scheduled"] {
                 try fm.createDirectory(at: vault.appendingPathComponent(folder), withIntermediateDirectories: true)
             }
             for (path, text) in files {
@@ -152,6 +152,8 @@ public enum VaultSetup {
 
         - `Projects/`: one note per project.
         - `Templates/Project.md`: the shape of a project note.
+        - `Scripts/`: the owner's script cards. The Deck runs each program here every morning, as the owner,
+          and what it prints is a card with the program's name. Only the owner puts a program here.
 
         \(format)
 
@@ -188,6 +190,8 @@ public enum VaultSetup {
         - `Scheduled/<Card Name>.md`: a job. The note is questions in plain words. `scripts/deck-jobs.sh` runs
           every job each morning and replaces `Projects/<Card Name>.md` with the answer, so do not edit that card.
           A job can ask for a first line `picture: word`. The card then gets `Backgrounds/<Card Name>/word.jpg`.
+          The owner can have a script with the same name in `Scripts/` of their vault. Then the script makes the card,
+          and the note here is not used.
 
         \(format)
 

@@ -74,6 +74,10 @@ final class DeckModel {
     private(set) var theme: String?
     /// The names of the prompt notes in `Scheduled/`. A card with one of these names is a prompt card.
     private(set) var jobs: [String] = []
+    /// The name of the card whose prompt or script runs now, after key R. Nil when none runs.
+    private(set) var running: String?
+    /// When key R last started each card's run, by card name. A run that fails counts too.
+    @ObservationIgnored private var runStarts: [String: Date] = [:]
     var error: String?
     /// The id of a heading the middle card must scroll to; the card sets it back to nil.
     var anchor: String?
@@ -98,7 +102,59 @@ final class DeckModel {
     }
 
     /// The word for what makes a card, for its corner. The Today card is part of the app.
-    func kind(of card: ProjectCard?) -> String { card?.kind(jobs: jobs).rawValue ?? "Built in" }
+    func kind(of card: ProjectCard?) -> String {
+        guard let card else { return "Built in" }
+        return card.kind(jobs: jobs).rawValue + (running == card.name ? "  ·  running…" : "")
+    }
+
+    /// A prompt or a script makes the card, so key R can make it again.
+    func canRun(_ card: ProjectCard?) -> Bool { card.map { [.prompt, .script].contains($0.kind(jobs: jobs)) } ?? false }
+
+    /// Makes the middle card again, now: the job script in the app runs the card's script or prompt, as each morning.
+    /// A script takes seconds. A prompt takes minutes. One card at a time.
+    func runCard() {
+        guard let card, canRun(card), running == nil else { return }
+        guard let script = Bundle.main.url(forResource: "deck-jobs", withExtension: "sh") else {
+            error = "No job script in the app. Build the app with scripts/make-app.sh."
+            return
+        }
+        let name = card.name, vaults = vaults
+        // Not over and over: a card waits some minutes after its last run. The card's file tells when a run
+        // wrote it, the morning run too, and that still counts after the Deck starts again.
+        let file = vaults.claude.appendingPathComponent("Projects/\(name).md")
+        let written = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        let wait = card.kind(jobs: jobs).minutesToWait(last: [written, runStarts[name]].compactMap { $0 }.max())
+        guard wait == 0 else {
+            error = "\(name) is new. You can make it again in \(wait) \(wait == 1 ? "minute" : "minutes")."
+            return
+        }
+        runStarts[name] = .now
+        error = nil
+        running = name
+        Task {
+            let status = await Task.detached { () -> Int32 in
+                let job = Process()
+                job.executableURL = script
+                job.arguments = [name]
+                job.environment = ProcessInfo.processInfo.environment
+                    .merging(["FF_CLAUDE_VAULT": vaults.claude.path, "FF_HUMAN_VAULT": vaults.human.path]) { _, new in new }
+                // The same log as the morning run.
+                let log = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/ff-deck-jobs.log")
+                if !FileManager.default.fileExists(atPath: log.path) { FileManager.default.createFile(atPath: log.path, contents: nil) }
+                if let handle = try? FileHandle(forWritingTo: log) {
+                    _ = try? handle.seekToEnd()
+                    job.standardOutput = handle
+                    job.standardError = handle
+                }
+                guard (try? job.run()) != nil else { return -1 }
+                job.waitUntilExit()
+                return job.terminationStatus
+            }.value
+            running = nil
+            if status != 0 { error = "\(name) was not made again. The old card stays. See ~/Library/Logs/ff-deck-jobs.log" }
+            reload()
+        }
+    }
 
     func groups(of card: ProjectCard?) -> [CardGroup] {
         var row = 0

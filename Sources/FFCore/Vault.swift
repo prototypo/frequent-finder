@@ -192,6 +192,14 @@ public struct Vaults: Equatable, Sendable {
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
+    /// The names of the script cards: the programs in `Scripts/` of the owner's vault that may run, without their ending.
+    public func scriptNames() -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(at: human.appendingPathComponent("Scripts"), includingPropertiesForKeys: nil)) ?? [])
+            .filter { !$0.lastPathComponent.hasPrefix(".") && FileManager.default.isExecutableFile(atPath: $0.path) && !$0.hasDirectoryPath }
+            .map { $0.deletingPathExtension().lastPathComponent }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
     /// The names of all themes: the notes in `Themes/` of the AI's vault, in the order of the alphabet.
     public func themeNames() -> [String] {
         ((try? FileManager.default.contentsOfDirectory(at: claude.appendingPathComponent("Themes"), includingPropertiesForKeys: nil)) ?? [])
@@ -508,9 +516,11 @@ public struct ProjectCard: Identifiable, Equatable, Sendable {
     /// The owner's value, else the AI's.
     public func property(_ key: String) -> String? { human?.properties[key] ?? claude?.properties[key] }
 
-    /// What makes the card. `jobs` are the names of the prompt notes in `Scheduled/`.
+    /// What makes the card. The job that wrote the card says it in the `type` property.
+    /// `jobs` are the names of the prompt notes in `Scheduled/`: a card from before that property is found by its name.
     public func kind(jobs: [String]) -> CardKind {
         if human != nil { return .project }
+        if let kind = claude?.properties["type"].flatMap({ CardKind(rawValue: $0.capitalized) }), kind != .project { return kind }
         return jobs.contains { $0.caseInsensitiveCompare(name) == .orderedSame } ? .prompt : .claude
     }
 }
@@ -521,6 +531,24 @@ public enum CardKind: String, Sendable {
     case project = "Project"
     /// A prompt in `Scheduled/`: the daily job asks Claude and writes the card.
     case prompt = "Prompt"
+    /// A program in `Scripts/` of the owner's vault: the daily job runs it, and what it prints is the card.
+    case script = "Script"
+
+    /// The least time between two runs of a card by hand, in seconds. Nil for a card that nothing runs.
+    /// A script asks a free web service, and a prompt costs money, so key R does not run them over and over.
+    public var gap: TimeInterval? {
+        switch self {
+        case .script: 5 * 60
+        case .prompt: 30 * 60
+        case .project, .claude: nil
+        }
+    }
+
+    /// The whole minutes to wait before the card may run again, when its last run was at `last`. 0 when it may run now.
+    public func minutesToWait(last: Date?, now: Date = .now) -> Int {
+        guard let gap, let last else { return 0 }
+        return max(0, Int(((gap - now.timeIntervalSince(last)) / 60).rounded(.up)))
+    }
     /// A note that an AI session wrote, with no owner's note and no prompt.
     case claude = "Claude"
 }

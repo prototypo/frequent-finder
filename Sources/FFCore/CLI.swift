@@ -255,11 +255,15 @@ public enum CLI {
             return names.map { $0 == current ? "\($0)\t(current)" : $0 }.joined(separator: "\n")
         case "jobs":
             try expect(rest.isEmpty)
-            let jobs = vaults.jobNames()
-            return jobs.isEmpty ? "No jobs. A job is a note in the Scheduled folder of the FF Claude vault." : jobs.joined(separator: "\n")
+            // A script wins over a prompt with the same name, as in the job script.
+            let scripts = vaults.scriptNames()
+            let jobs = scripts.map { "\($0)\tscript" }
+                + vaults.jobNames().filter { name in !scripts.contains { $0.caseInsensitiveCompare(name) == .orderedSame } }.map { "\($0)\tprompt" }
+            return jobs.isEmpty ? "No jobs. A job is a prompt note in the Scheduled folder of the FF Claude vault, or a script in the Scripts folder of the FF Human vault."
+                : jobs.sorted { $0.localizedStandardCompare($1) == .orderedAscending }.joined(separator: "\n")
         case "job":
             try expect(rest.count == 1)
-            guard let job = vaults.jobNames().first(where: { $0.caseInsensitiveCompare(rest[0]) == .orderedSame }) else {
+            guard let job = (vaults.scriptNames() + vaults.jobNames()).first(where: { $0.caseInsensitiveCompare(rest[0]) == .orderedSame }) else {
                 throw FFError.notInList("job '\(rest[0])'")
             }
             try runJob(job, vaults: vaults)
@@ -315,7 +319,7 @@ public enum CLI {
         let job = Process()
         job.executableURL = URL(fileURLWithPath: script)
         job.arguments = [name]
-        job.environment = ProcessInfo.processInfo.environment.merging(["FF_CLAUDE_VAULT": vaults.claude.path]) { _, new in new }
+        job.environment = ProcessInfo.processInfo.environment.merging(["FF_CLAUDE_VAULT": vaults.claude.path, "FF_HUMAN_VAULT": vaults.human.path]) { _, new in new }
         try job.run()
         job.waitUntilExit()
         if job.terminationStatus != 0 { throw FFError.launchFailed("the job '\(name)' ended with an error. See ~/Library/Logs/ff-deck-jobs.log") }

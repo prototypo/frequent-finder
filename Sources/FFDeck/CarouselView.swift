@@ -181,7 +181,7 @@ struct CardView: View {
                     AgendaView(items: model.agenda)
                 } else {
                     // A side card shows its project but takes no clicks: a click there brings it to the middle.
-                    DetailView(groups: model.groups(of: card), twoColumns: card?.property("columns") == "2", allFromClaude: card?.human == nil, isHero: isHero).allowsHitTesting(isHero)
+                    DetailView(groups: model.groups(of: card), twoColumns: card?.property("columns") == "2", allFromClaude: card?.human == nil, fromScript: card?.kind(jobs: model.jobs) == .script, canRun: model.canRun(card), isHero: isHero).allowsHitTesting(isHero)
                 }
             }
             .padding(44)
@@ -189,7 +189,7 @@ struct CardView: View {
         }
         .overlay(alignment: .topTrailing) {
             HStack(spacing: 6) {
-                // What makes the card: Project, Prompt, Claude or Built in.
+                // What makes the card: Project, Prompt, Script, Claude or Built in.
                 Text(model.kind(of: card))
                     .font(.system(size: 13, weight: .semibold))
                     .padding(.horizontal, 8)
@@ -230,6 +230,10 @@ struct DetailView: View {
     let twoColumns: Bool
     /// The card has no note of the owner's: one "From Claude" label at the bottom, not one on each group.
     let allFromClaude: Bool
+    /// The owner's script made the card, so it is not "From Claude".
+    let fromScript: Bool
+    /// A prompt or a script makes the card: the keys line names key R.
+    let canRun: Bool
     let isHero: Bool
 
     var body: some View {
@@ -255,9 +259,9 @@ struct DetailView: View {
                 }
             }
             HStack(spacing: 16) {
-                if allFromClaude { fromClaude }
+                if allFromClaude, !fromScript { fromClaude }
                 Spacer()
-                Text("← → project     ↑ ↓ choose     ⏎ open     E edit     T theme     / search     B big board     esc hide")
+                Text("← → project     ↑ ↓ choose     ⏎ open     E edit     \(canRun ? "R run again     " : "")T theme     / search     B big board     esc hide")
                     .font(.system(size: 14))
                     .opacity(isHero ? 0.6 : 0)
             }
