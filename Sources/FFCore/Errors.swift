@@ -16,9 +16,11 @@ public enum FFError: Error, Equatable, CustomStringConvertible, LocalizedError {
     case launchFailed(String)
     case notLinkable(String)
     case linkedSelf(String)
+    case ownerOnly
 
     public var description: String {
         switch self {
+        case .ownerOnly: "This command changes your own notes in Frequent Finder Deck, so only a person at a terminal may run it. Nothing was changed. An AI session can add to a project with --claude: that writes only the FF Claude vault."
         case .usage(let text): text
         case .badConfig(let detail): "Cannot read config file \(detail). Fix or delete it; it was not changed."
         case .noSuchProject(let name): "No project named '\(name)'."
