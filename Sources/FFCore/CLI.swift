@@ -30,6 +30,7 @@ public enum CLI {
       ff deck theme <name>                  change the Deck's theme
       ff deck jobs                          show the jobs that fill cards
       ff deck job <name>                    run one job now
+      ff deck repos                         show the git state of the repositories on the cards
       ff deck folder                        show the folder of the Deck's two vaults
       ff help
 
@@ -268,6 +269,21 @@ public enum CLI {
             }
             try runJob(job, vaults: vaults)
             return ""
+        case "repos":
+            try expect(rest.isEmpty)
+            // One line per repository of a card: the card, the folder's name, and its state in words.
+            let lines = vaults.loadCards().flatMap { card -> [String] in
+                let paths = [card.property("path").map { ($0 as NSString).expandingTildeInPath }].compactMap { $0 }.filter(Git.isRepository)
+                    + [card.human, card.claude].compactMap { $0 }.flatMap(\.sections).flatMap(\.resources).filter { $0.kind == .repo }.map(\.location)
+                var seen = Set<String>()
+                return paths.filter { seen.insert($0).inserted }.compactMap { path in
+                    Git.status(at: path).map { status in
+                        [card.name, (path as NSString).lastPathComponent, "branch \(status.branch)", "\(status.changes) changed files",
+                         "\(status.ahead) commits not pushed", "\(status.behind) commits not pulled"].joined(separator: "\t")
+                    }
+                }
+            }
+            return lines.isEmpty ? "No repositories on the cards." : lines.joined(separator: "\n")
         case "folder":
             try expect(rest.isEmpty)
             return "\(vaults.human.path)\n\(vaults.claude.path)"

@@ -55,6 +55,8 @@ func symbolName(for card: ProjectCard?) -> String {
     let words: [(String, [String])] = [
         ("figure.yoga", ["yoga", "health", "fitness", "gym"]),
         ("sailboat", ["maritime", "ship", "boat", "sea", "ocean", "naval"]),
+        ("sun.horizon", ["my day"]),
+        ("calendar.badge.clock", ["this week", "weekly"]),
         ("newspaper", ["brief", "news", "daily", "journal"]),
         ("magnifyingglass", ["find", "search"]),
         ("cylinder.split.1x2", ["data"]),

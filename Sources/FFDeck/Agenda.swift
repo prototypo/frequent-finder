@@ -23,35 +23,50 @@ extension DeckModel {
             agenda = nil
             return
         }
-        let day = Calendar.current.startOfDay(for: .now)
-        let next = Calendar.current.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(86400)
-        func clock(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
-        // ponytail: read on the main thread; one day of events is small. Move it off when the card feels slow.
-        // EventKit says an event always has its dates and its calendar, but it can give none: an event of a calendar
-        // that goes away, for example. Such an event has no time or no place to show, and a force-unwrap ends the app.
-        let events: [(event: EKEvent, start: Date, end: Date)] = calendars
-            .events(matching: calendars.predicateForEvents(withStart: day, end: next, calendars: nil))
-            .compactMap { event in
-                guard event.status != .canceled, let start = event.startDate as Date?, let end = event.endDate as Date? else { return nil }
-                return (event, start, end)
-            }
-        agenda = events
-            .sorted { ($0.event.isAllDay ? 0 : 1, $0.start, $0.event.title ?? "") < ($1.event.isAllDay ? 0 : 1, $1.start, $1.event.title ?? "") }
-            .map { event, start, end in
-                let starts = start >= day, ends = end <= next
-                let time = event.isAllDay || (!starts && !ends) ? "All day"
-                    : !starts ? "until \(clock(end))"
-                    : !ends ? "from \(clock(start))"
-                    : "\(clock(start)) – \(clock(end))"
-                let calendar = event.calendar as EKCalendar?
-                return AgendaItem(id: "\(event.eventIdentifier ?? "") \(start.timeIntervalSince1970)",
-                                  title: event.title ?? "No title",
-                                  time: time,
-                                  detail: [calendar?.title ?? "", event.location ?? ""].filter { !$0.isEmpty }.joined(separator: "  ·  "),
-                                  color: calendar.map { Color(nsColor: $0.color) } ?? .gray,
-                                  end: end)
-            }
+        agenda = agendaItems(from: calendars)
     }
+}
+
+/// Today's events from `store`, in the order of the day. It does not ask the owner: the caller knows the app may read.
+@MainActor
+func agendaItems(from calendars: EKEventStore) -> [AgendaItem] {
+    let day = Calendar.current.startOfDay(for: .now)
+    let next = Calendar.current.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(86400)
+    func clock(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
+    // ponytail: read on the main thread; one day of events is small. Move it off when the card feels slow.
+    // EventKit says an event always has its dates and its calendar, but it can give none: an event of a calendar
+    // that goes away, for example. Such an event has no time or no place to show, and a force-unwrap ends the app.
+    let events: [(event: EKEvent, start: Date, end: Date)] = calendars
+        .events(matching: calendars.predicateForEvents(withStart: day, end: next, calendars: nil))
+        .compactMap { event in
+            guard event.status != .canceled, let start = event.startDate as Date?, let end = event.endDate as Date? else { return nil }
+            return (event, start, end)
+        }
+    return events
+        .sorted { ($0.event.isAllDay ? 0 : 1, $0.start, $0.event.title ?? "") < ($1.event.isAllDay ? 0 : 1, $1.start, $1.event.title ?? "") }
+        .map { event, start, end in
+            let starts = start >= day, ends = end <= next
+            let time = event.isAllDay || (!starts && !ends) ? "All day"
+                : !starts ? "until \(clock(end))"
+                : !ends ? "from \(clock(start))"
+                : "\(clock(start)) – \(clock(end))"
+            let calendar = event.calendar as EKCalendar?
+            return AgendaItem(id: "\(event.eventIdentifier ?? "") \(start.timeIntervalSince1970)",
+                              title: event.title ?? "No title",
+                              time: time,
+                              detail: [calendar?.title ?? "", event.location ?? ""].filter { !$0.isEmpty }.joined(separator: "  ·  "),
+                              color: calendar.map { Color(nsColor: $0.color) } ?? .gray,
+                              end: end)
+        }
+}
+
+/// Writes today's events to a file only the owner can read, for a prompt card that asks for the calendar.
+/// One event per line: time, title, then calendar and place. The caller deletes the file after the job.
+@MainActor
+func writeAgendaFile(_ items: [AgendaItem]) -> URL? {
+    let text = items.isEmpty ? "No events today.\n" : items.map { "\($0.time)\t\($0.title)\t\($0.detail)\n" }.joined()
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent("ff-agenda-\(UUID().uuidString).txt")
+    return FileManager.default.createFile(atPath: file.path, contents: Data(text.utf8), attributes: [.posixPermissions: 0o600]) ? file : nil
 }
 
 /// Today's events on the first card. `items` is nil when the app may not read the calendars.
