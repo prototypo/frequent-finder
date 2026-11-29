@@ -158,6 +158,8 @@ public enum VaultSetup {
         - `Projects/<Project Name>.md`: your additions to a project. Use exactly the file name of the owner's
           note in `\(human)/Projects/`. The card shows your groups with the label "From Claude".
           A name with no owner's note makes a new card. Do not repeat items the owner's note already has.
+          To add a file, a repository, a link or notes to a project, you can use `ff file|repo|url|notes ... --claude`
+          (see `ff help`). It writes only your note. Without `--claude`, `ff` refuses a session like yours.
         - `Settings.md`: the `theme` property names the current theme. Example: `theme: Paintings`.
         - `Themes/<Theme Name>.md`: the pictures of one theme. Each `## Card Name` group has a picture line,
           `![what it is](Backgrounds/<Theme Name>/file.jpg)`, then a line with its maker, licence and source.
