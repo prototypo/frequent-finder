@@ -33,6 +33,70 @@ struct BoardTab: View {
     }
 }
 
+/// The sign below a project card with no board: a click, or shift-down, opens the "new board" panel.
+struct NewBoardTab: View {
+    @Environment(DeckModel.self) private var model
+
+    var body: some View {
+        Button {
+            model.startBoard()
+        } label: {
+            HStack(spacing: 18) {
+                Label("No Kanban board", systemImage: "rectangle.split.3x1")
+                Spacer(minLength: 0)
+                Text("⇧↓ make one").fixedSize()
+            }
+            .font(.system(size: 15))
+            .opacity(0.55)
+            .padding(.horizontal, 22)
+            .frame(maxWidth: .infinity)
+            .frame(height: BoardTab.height)
+            .background(.white.opacity(0.07), in: .rect(bottomLeadingRadius: 14, bottomTrailingRadius: 14))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Make a Kanban board for this project")
+    }
+}
+
+/// The "new board" panel: the names of the columns, with commas between them. It came from OpenPMTools' board setup.
+struct BoardSetup: View {
+    @Environment(DeckModel.self) private var model
+    let name: String
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("New Kanban board for \(name)").font(.system(size: 20, weight: .semibold)).lineLimit(2)
+            Text("Columns, with a comma between the names").opacity(0.7)
+            TextField("To Do, Doing, Done", text: Binding(get: { model.boardSetup ?? "" }, set: {
+                // Only while the panel is open; a field that closes writes its text one more time.
+                if model.boardSetup != nil { model.boardSetup = $0 }
+            }))
+            .textFieldStyle(.plain)
+            .font(.system(size: 18, weight: .medium))
+            .padding(10)
+            .background(.white.opacity(0.14), in: .rect(cornerRadius: 8))
+            .focused($typing)
+            .onSubmit { model.createBoard() }
+            .onExitCommand { model.boardSetup = nil }
+            .onAppear { typing = true }
+            Text("The last column is Done. A task that goes there is finished.").font(.system(size: 13)).opacity(0.7)
+            // Names the core does not accept stay in the field, with the reason.
+            if let error = model.error { Text(error).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+            Text("⏎ make the board     esc stop").font(.system(size: 13)).opacity(0.6)
+        }
+        .font(.system(size: 15))
+        .padding(22)
+        .frame(width: 520)
+        .background(Color(white: 0.12), in: .rect(cornerRadius: 14))
+        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.25)) }
+        .shadow(color: .black.opacity(0.6), radius: 30, y: 12)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("New Kanban board")
+    }
+}
+
 /// A project's Kanban board as one wide card: its columns side by side, each with its tasks.
 /// The arrows choose a task; see the hint line for what changes it.
 struct BoardCard: View {
