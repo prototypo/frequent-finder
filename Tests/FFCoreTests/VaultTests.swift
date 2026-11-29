@@ -155,7 +155,7 @@ private func tempVaults() throws -> Vaults {
     for path in ["AGENTS.md", "CLAUDE.md", "Templates/Project.md", ".claude/settings.json", "Projects/One.md", "Projects/A-B- two.md"] {
         #expect(fm.fileExists(atPath: vaults.human.appendingPathComponent(path).path), "human \(path)")
     }
-    for path in ["AGENTS.md", "CLAUDE.md", "Backgrounds", "Scheduled", "Projects", ".claude/settings.json"] {
+    for path in ["AGENTS.md", "CLAUDE.md", "Backgrounds", "Themes", "Scheduled", "Projects", ".claude/settings.json"] {
         #expect(fm.fileExists(atPath: vaults.claude.appendingPathComponent(path).path), "claude \(path)")
     }
     let settings = try String(contentsOf: vaults.claude.appendingPathComponent(".claude/settings.json"), encoding: .utf8)
@@ -196,11 +196,63 @@ private func tempVaults() throws -> Vaults {
     #expect(Vaults(human: vaults.claude, claude: vaults.human).loadCards().count == 3)
 }
 
-@Test func backgroundIsFoundByProjectName() throws {
+@Test func themeNamesThePictureOfEachCard() throws {
     let vaults = try tempVaults()
-    #expect(vaults.background(for: "Beta") == nil)
-    try write("x", vaults.claude.path + "/Backgrounds/Beta.webp")
-    #expect(vaults.background(for: "Beta")?.lastPathComponent == "Beta.webp")
+    let root = vaults.claude.path
+    try write("x", root + "/Backgrounds/Space/blue marble.jpg")
+    try write("x", root + "/Backgrounds/Art/boats.jpg")
+    try write("""
+        ---
+        type: theme
+        ---
+        Words before the first group are not a card.
+
+        ## Maritime
+        Earth from space.
+        ![Blue Marble](Backgrounds/Space/blue%20marble.jpg)
+        ![A second picture is not used](Backgrounds/Art/boats.jpg)
+
+        ## No File
+        ![Gone](Backgrounds/Space/gone.jpg)
+
+        ## No Picture
+        Only words.
+        """, root + "/Themes/Space.md")
+    try write("## Maritime\n![[boats.jpg]]\n", root + "/Themes/Art.md")
+    // No settings file: no theme.
+    #expect(vaults.themePictures().isEmpty)
+    try write("---\ntheme: Space\n---\n", root + "/Settings.md")
+    #expect(vaults.themePictures().mapValues(\.lastPathComponent) == ["maritime": "blue marble.jpg"])
+    try write("---\ntheme: Art\n---\n", root + "/Settings.md")
+    #expect(vaults.themePictures().mapValues(\.lastPathComponent) == ["maritime": "boats.jpg"])
+    try write("---\ntheme: Not A Theme\n---\n", root + "/Settings.md")
+    #expect(vaults.themePictures().isEmpty)
+
+    // A note's own picture wins over the theme. A picture that is not there does not.
+    try write("---\ntheme: Space\n---\n", root + "/Settings.md")
+    try write("x", root + "/Backgrounds/Weather/rain.jpg")
+    let own = ProjectCard(name: "Maritime", claude: ProjectNote(markdown: "---\npicture: Backgrounds/Weather/rain.jpg\n---\n"))
+    let gone = ProjectCard(name: "Maritime", claude: ProjectNote(markdown: "---\npicture: Backgrounds/Weather/snow.jpg\n---\n"))
+    let noon = try #require(Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: .now))
+    let evening = try #require(Calendar.current.date(bySettingHour: 18, minute: 0, second: 0, of: .now))
+    #expect(vaults.pictures(for: [own], at: noon).mapValues(\.lastPathComponent) == ["maritime": "rain.jpg"])
+    #expect(vaults.pictures(for: [gone], at: noon).mapValues(\.lastPathComponent) == ["maritime": "blue marble.jpg"])
+
+    // At night the `-night` file next to a picture is used, when there is one.
+    #expect(vaults.pictures(for: [own], at: evening).mapValues(\.lastPathComponent) == ["maritime": "rain.jpg"])
+    try write("x", root + "/Backgrounds/Weather/rain-night.jpg")
+    #expect(vaults.pictures(for: [own], at: evening).mapValues(\.lastPathComponent) == ["maritime": "rain-night.jpg"])
+    #expect(vaults.pictures(for: [own], at: noon).mapValues(\.lastPathComponent) == ["maritime": "rain.jpg"])
+
+    // The switcher lists the theme notes and writes only the `theme` line.
+    #expect(vaults.themeNames() == ["Art", "Space"])
+    try write("---\nother: kept\ntheme: Art\n---\nWords.\n", root + "/Settings.md")
+    try vaults.setTheme("Space")
+    #expect(try String(contentsOfFile: root + "/Settings.md", encoding: .utf8) == "---\nother: kept\ntheme: Space\n---\nWords.\n")
+    #expect(vaults.currentTheme() == "Space")
+    try FileManager.default.removeItem(atPath: root + "/Settings.md")
+    try vaults.setTheme("Art")
+    #expect(vaults.currentTheme() == "Art")
 }
 
 @Test func picturesAreFoundLikeObsidianFindsThem() throws {

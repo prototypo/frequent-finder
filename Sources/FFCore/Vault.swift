@@ -41,11 +41,70 @@ public struct Vaults: Equatable, Sendable {
         }
     }
 
-    /// The picture for a card: `Backgrounds/<name>.<png|jpg|jpeg|heic|webp>` in the AI's vault.
-    public func background(for name: String) -> URL? {
-        ["png", "jpg", "jpeg", "heic", "webp"]
-            .map { claude.appendingPathComponent("Backgrounds/\(name).\($0)") }
-            .first { FileManager.default.fileExists(atPath: $0.path) }
+    /// The picture of each card in the current theme, by card name in lower case.
+    /// `Settings.md` in the AI's vault names the theme with its `theme` property. `Themes/<theme>.md` has one
+    /// `## Card Name` group per card, and the first picture line in a group is that card's picture.
+    /// Empty when there is no theme. Reads files, so call off the main thread.
+    public func themePictures() -> [String: URL] {
+        guard let theme = currentTheme(), let sections = note("Themes/\(theme).md")?.sections else { return [:] }
+        var pictures: [String: URL] = [:]
+        for section in sections {
+            for case .image(_, let target, _) in section.lines {
+                guard let url = Vaults.pictureURL(target, in: claude) else { continue }
+                pictures[section.title.lowercased()] = url
+                break
+            }
+        }
+        return pictures
+    }
+
+    /// The picture of each card, by card name in lower case: the note's own `picture` property
+    /// (a path in the note's vault, or an address), else the current theme's picture.
+    /// At night a picture file gives way to the file next to it with `-night` in its name
+    /// (`rain.jpg` to `rain-night.jpg`), when there is one. Reads files, so call off the main thread.
+    public func pictures(for cards: [ProjectCard], at date: Date = .now) -> [String: URL] {
+        var pictures = themePictures()
+        for card in cards {
+            let own = card.human?.properties["picture"].flatMap { Vaults.pictureURL($0, in: human) }
+                ?? card.claude?.properties["picture"].flatMap { Vaults.pictureURL($0, in: claude) }
+            if let own { pictures[card.name.lowercased()] = own }
+        }
+        // ponytail: night is 18:00 to 06:00 by this Mac's clock. Use the forecast's sunrise and sunset
+        // when that is not close enough, or when the place is in another time zone.
+        guard !(6..<18).contains(Calendar.current.component(.hour, from: date)) else { return pictures }
+        return pictures.mapValues { day in
+            let night = day.deletingLastPathComponent()
+                .appendingPathComponent("\(day.deletingPathExtension().lastPathComponent)-night.\(day.pathExtension)")
+            return day.isFileURL && FileManager.default.fileExists(atPath: night.path) ? night : day
+        }
+    }
+
+    /// The theme that `Settings.md` in the AI's vault names. Nil when it names none.
+    public func currentTheme() -> String? { note("Settings.md")?.properties["theme"] }
+
+    /// The names of all themes: the notes in `Themes/` of the AI's vault, in the order of the alphabet.
+    public func themeNames() -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(at: claude.appendingPathComponent("Themes"), includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.pathExtension == "md" }.map { $0.deletingPathExtension().lastPathComponent }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    /// Makes `name` the current theme: writes the `theme` property of `Settings.md`. The file's other lines stay.
+    public func setTheme(_ name: String) throws {
+        let url = claude.appendingPathComponent("Settings.md")
+        var lines = ((try? String(contentsOf: url, encoding: .utf8)) ?? "---\n---\n").components(separatedBy: "\n")
+        if let i = lines.firstIndex(where: { $0.hasPrefix("theme:") }) {
+            lines[i] = "theme: \(name)"
+        } else if lines.first == "---" {
+            lines.insert("theme: \(name)", at: 1)
+        } else {
+            lines.insert(contentsOf: ["---", "theme: \(name)", "---"], at: 0)
+        }
+        try Data(lines.joined(separator: "\n").utf8).write(to: url, options: .atomic)
+    }
+
+    private func note(_ path: String) -> ProjectNote? {
+        (try? String(contentsOf: claude.appendingPathComponent(path), encoding: .utf8)).map(ProjectNote.init(markdown:))
     }
 
     /// Where a picture named in a note is: a web address, a path on disk, or a file in the note's vault.

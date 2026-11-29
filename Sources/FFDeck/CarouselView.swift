@@ -38,6 +38,24 @@ struct RootView: View {
                             .onTapGesture { model.tap(i) }
                     }
                 }
+                if !model.themes.isEmpty {
+                    // In the top strip of the screen, which no card covers.
+                    HStack(spacing: 8) {
+                        Text("Theme").opacity(0.7)
+                        Picker("Theme", selection: Binding(get: { model.theme ?? "" }, set: { model.setTheme($0) })) {
+                            // Shown when the settings file names no theme, or one that is gone.
+                            if !model.themes.contains(model.theme ?? "") { Text("None").tag(model.theme ?? "") }
+                            ForEach(model.themes, id: \.self) { Text($0).tag($0) }
+                        }
+                        .pickerStyle(.menu)
+                        .labelsHidden()
+                        .fixedSize()
+                    }
+                    .font(.system(size: 15))
+                    .padding(28)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .zIndex(2)
+                }
                 if let error = model.error {
                     Text(error)
                         .font(.title3)
@@ -169,7 +187,7 @@ struct DetailView: View {
             HStack(spacing: 16) {
                 if allFromClaude { fromClaude }
                 Spacer()
-                Text("← → project     ↑ ↓ choose     ⏎ open     E edit     esc hide")
+                Text("← → project     ↑ ↓ choose     ⏎ open     E edit     T theme     esc hide")
                     .font(.system(size: 14))
                     .opacity(isHero ? 0.6 : 0)
             }
@@ -206,8 +224,11 @@ struct DetailView: View {
                         if group.fromClaude, !allFromClaude { fromClaude }
                     }
                     .font(.system(size: 13, weight: .semibold))
+                    // A group where every row has a small line is a list of headlines: its rows have no symbol.
+                    // In any other group all rows have one, so their words start at the same place.
+                    let symbols = group.lines.contains { if case .resource(let resource, _) = $0.line { resource.detail.isEmpty } else { false } }
                     ForEach(group.lines) { line in
-                        LineView(line: line, vault: model.vault(group.fromClaude), isHero: isHero)
+                        LineView(line: line, vault: model.vault(group.fromClaude), isHero: isHero, symbols: symbols)
                     }
                 }
                 // In two columns each group is a panel, a card on the card.
@@ -227,12 +248,14 @@ struct LineView: View {
     /// The vault the note is in, for `[[links]]` in its text.
     let vault: URL
     let isHero: Bool
+    /// The rows of this line's group show their symbol.
+    let symbols: Bool
 
     var body: some View {
         switch line.line {
         case .resource(let resource, let indent):
             let row = line.row ?? 0
-            RowView(label: inline(resource.label), detail: resource.detail.isEmpty ? nil : inline(resource.detail), kind: resource.kind, isSelected: isHero && row == model.row, git: model.git[resource.location])
+            RowView(label: inline(resource.label), detail: resource.detail.isEmpty ? nil : inline(resource.detail), kind: resource.kind, showsSymbol: symbols, isSelected: isHero && row == model.row, git: model.git[resource.location])
                 .padding(.leading, CGFloat(indent) * 24)
                 // Text, not the bare number: the groups and lines around it already use numbers as their
                 // identity, and the scroll view would go to one of those instead.
@@ -379,13 +402,13 @@ struct RowView: View {
     /// A small line below the label: a headline's source and date, for example.
     let detail: AttributedString?
     let kind: Resource.Kind
+    let showsSymbol: Bool
     let isSelected: Bool
     let git: GitStatus?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            // A row with a detail line reads as a headline; the symbol would only repeat down the list.
-            if detail == nil { Image(systemName: symbol).frame(width: 26).accessibilityHidden(true) }
+            if showsSymbol { Image(systemName: symbol).frame(width: 26).accessibilityHidden(true) }
             VStack(alignment: .leading, spacing: 4) {
                 // Three lines, so a headline can be read. The middle goes first: the end of a file name says the most.
                 Text(label).fontWeight(detail == nil ? .regular : .medium).lineLimit(3).truncationMode(.middle)
