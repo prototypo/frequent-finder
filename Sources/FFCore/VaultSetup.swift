@@ -108,7 +108,7 @@ public enum VaultSetup {
             From 18:00 to 06:00 the card shows the file next to it with `-night` in its name, when there is one.
           - `columns`: `2` shows the groups as panels in two columns.
           - `updated`: when a job wrote the card. The card shows it above its title.
-          - `id`: the project's id in the old project list. The card finds its Kanban board in OpenPMTools by it.
+          - `id`: the project's id in the old project list. The card finds its Kanban board by it.
             A note without it is found by its name, so a renamed note needs it.
         - Every `## Heading` is a group on the card. Use any headings.
         - A list item with one link is something to open. Text around the link is shown small below it.

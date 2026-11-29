@@ -348,6 +348,4 @@ private func tempVaults() throws -> Vaults {
     #expect(ProjectCard(name: "by- name").projectID(in: config) == byName.id)
     #expect(ProjectCard(name: "New name", human: ProjectNote(markdown: "---\nid: \(renamed.id.uuidString)\n---\n")).projectID(in: config) == renamed.id)
     #expect(ProjectCard(name: "Not in the list").projectID(in: config) == nil)
-    #expect(Kanban.link(byName.id) == "openpmtools://project/\(byName.id.uuidString.lowercased())")
-    #expect(Resource(label: "Kanban board", target: Kanban.link(byName.id)).kind == .other)
 }

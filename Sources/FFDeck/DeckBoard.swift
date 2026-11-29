@@ -108,6 +108,20 @@ extension DeckModel {
         taskDraft = nil
         deletingTask = nil
         columnPanel = nil
+        deletingBoard = false
+    }
+
+    /// Deletes the middle card's whole board, with its open and finished tasks, in two steps: the first call asks,
+    /// the second deletes. A deleted board cannot come back. The card then has no board, and can get a new one.
+    func deleteBoard() {
+        guard let board else { return }
+        error = nil
+        guard deletingBoard else {
+            deletingBoard = true
+            return
+        }
+        deletingBoard = false
+        if change({ try $0.deleteBoard(project: board.project, force: true) }) { hideBoard() }
     }
 
     /// Deletes the chosen task in two steps: the first call asks, the second call deletes. A deleted task cannot come back.

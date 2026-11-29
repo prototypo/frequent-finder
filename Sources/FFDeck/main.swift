@@ -116,6 +116,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             return true
         }
+        if model.showsBoard, model.deletingBoard {
+            // The board asks "delete the whole board?": shift-delete again says yes. Every other key says no.
+            if shift, [kVK_Delete, kVK_ForwardDelete].contains(Int(event.keyCode)) { model.deleteBoard() } else { model.deletingBoard = false }
+            return true
+        }
         if model.showsBoard, model.deletingTask != nil {
             // The board asks "delete?": the delete key again says yes. Every other key says no.
             if [kVK_Delete, kVK_ForwardDelete].contains(Int(event.keyCode)) { model.deleteTask() } else { model.deletingTask = nil }
@@ -131,10 +136,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             case kVK_ANSI_D: model.finishTask()
             case kVK_ANSI_N: model.newTaskTitle = ""
             case kVK_ANSI_C: model.openColumnPanel()
-            case kVK_Delete, kVK_ForwardDelete: model.deleteTask()
+            case kVK_Delete, kVK_ForwardDelete: shift ? model.deleteBoard() : model.deleteTask()
             case kVK_ANSI_Slash, kVK_ANSI_F: model.openSearch()
             case kVK_Return, kVK_ANSI_KeypadEnter, kVK_ANSI_E: model.editTask()
-            case kVK_ANSI_O: model.openBoard()
             case kVK_Escape: model.hideBoard()
             case kVK_ANSI_T: model.nextTheme()
             default: return false
@@ -162,7 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let callback: FSEventStreamCallback = { _, _, _, _, _, _ in
             MainActor.assumeIsolated { (NSApp.delegate as? AppDelegate)?.model.reload() }
         }
-        // The folder of the boards file too, so a change by `pmt` or OpenPMTools shows at once.
+        // The folder of the boards file too, so a change by `pmt` shows at once.
         let paths = [model.vaults.human.path, model.vaults.claude.path, BoardsStore.defaultURL.deletingLastPathComponent().path] as CFArray
         guard let stream = FSEventStreamCreate(nil, callback, nil, paths, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.5,
                                                FSEventStreamCreateFlags(kFSEventStreamCreateFlagNoDefer)) else { return }
