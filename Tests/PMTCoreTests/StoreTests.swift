@@ -79,3 +79,14 @@ import FFCore
     #expect(throws: (any Error).self) { try BoardsStore.migrate(from: bad, to: other, environment: [:]) }
     #expect(fm.fileExists(atPath: bad.path) && !fm.fileExists(atPath: other.path))
 }
+
+@Test func aSaveOfAnotherFileWritesNoCopy() throws {
+    // Only the vault's boards get the copy for the backup job. A store on any other file leaves the copy alone.
+    let store = try tempStore()
+    let before = try? Data(contentsOf: BoardsStore.copyURL)
+    try store.save(BoardsFile(ownProjects: [OwnProject(name: "A")], boards: []))
+    #expect((try? Data(contentsOf: BoardsStore.copyURL)) == before)
+    let copy = store.url.deletingLastPathComponent().appendingPathComponent("copy/boards.json")
+    BoardsStore.writeCopy(Data("x".utf8), to: copy)
+    #expect(try Data(contentsOf: copy) == Data("x".utf8))
+}

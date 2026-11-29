@@ -61,10 +61,24 @@ public struct BoardsStore: Sendable {
         }
     }
 
-    /// Writes atomically.
+    /// Writes atomically. A save of the vault's boards also writes `copyURL`.
     public func save(_ file: BoardsFile) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try file.jsonData().write(to: url, options: .atomic)
+        let data = try file.jsonData()
+        try data.write(to: url, options: .atomic)
+        if ProcessInfo.processInfo.environment["PMT_CONFIG"] == nil, url == BoardsStore.defaultURL { BoardsStore.writeCopy(data) }
+    }
+
+    /// A copy of the vault's boards next to the project list, `kanban-boards-copy.json`. It is for a backup job:
+    /// macOS does not let a background job read a vault in Dropbox, but it lets it read this folder. Nothing reads it back.
+    public static var copyURL: URL {
+        ConfigStore.defaultURL.deletingLastPathComponent().appendingPathComponent("kanban-boards-copy.json")
+    }
+
+    /// A copy that cannot be written is not an error: the boards themselves are saved.
+    static func writeCopy(_ data: Data, to url: URL = copyURL) {
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: url, options: .atomic)
     }
 
     /// Stamps what changed from `before`, then saves. Returns the file as saved.
