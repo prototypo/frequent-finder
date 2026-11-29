@@ -42,6 +42,12 @@ final class DeckModel {
     var taskDraft: TaskDraft?
     /// The id of the task the board asks about before it deletes it. Nil when it does not ask.
     var deletingTask: String?
+    /// What is typed in the task search. Nil when the search is not open. See SearchView.swift.
+    var searchText: String?
+    /// The place of the chosen task in the search's list.
+    var searchChoice = 0
+    /// The id of the finished task the search asks about before it brings it back.
+    var restoringHit: String?
     /// The local day, for the words of due days and for priorities that a due day raises.
     var today = Day.today()
     /// Today's events, for the first card. Nil when the app may not read the calendars. See `loadAgenda`.

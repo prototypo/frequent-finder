@@ -54,7 +54,7 @@ struct BoardCard: View {
                         self.column(column)
                     }
                 }
-                Text("↑ ↓ ← → choose     ⇧← ⇧→ move     ⏎ edit     D done     N new     ⌫ delete     O OpenPMTools     ⇧↑ card")
+                Text("↑ ↓ ← → choose     ⇧← ⇧→ move     ⏎ edit     D done     N new     ⌫ delete     / search     O OpenPMTools     ⇧↑ card")
                     .font(.system(size: 14))
                     .opacity(0.6)
                     .frame(maxWidth: .infinity, alignment: .trailing)
