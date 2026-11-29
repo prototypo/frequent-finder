@@ -146,7 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             case kVK_ANSI_A: model.columnPanel = .add("")
             case kVK_LeftArrow: model.moveColumn(-1)
             case kVK_RightArrow: model.moveColumn(1)
-            case kVK_Delete, kVK_ForwardDelete: model.removeColumn()
+            case kVK_Delete, kVK_ForwardDelete: if !event.isARepeat { model.removeColumn() }
             default: model.columnPanel = nil
             }
             return true
@@ -165,6 +165,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             return true
         }
+        // A key that is held down repeats. A repeat must never delete or finish: the second "press" would say yes.
+        if model.showsBoard, event.isARepeat, [kVK_Delete, kVK_ForwardDelete, kVK_ANSI_D].contains(Int(event.keyCode)) { return true }
         if model.showsBoard, model.deletingBoard {
             // The board asks "delete the whole board?": shift-delete again says yes. Every other key says no.
             if shift, [kVK_Delete, kVK_ForwardDelete].contains(Int(event.keyCode)) { model.deleteBoard() } else { model.deletingBoard = false }

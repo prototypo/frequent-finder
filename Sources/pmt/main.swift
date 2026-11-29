@@ -3,6 +3,8 @@ import FFCore
 import PMTCore
 
 do {
+    // The boards moved from OpenPMTools' folder to the vault. The first run after that moves the file.
+    try BoardsStore.migrate()
     let output = try PMTCLI.run(Array(CommandLine.arguments.dropFirst()), store: BoardsStore(), ffStore: ConfigStore())
     if !output.isEmpty { print(output) }
 } catch PMTError.usage(let text) {

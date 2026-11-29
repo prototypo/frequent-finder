@@ -108,7 +108,7 @@ struct CLITests {
         try pmt("project", "add", "P")
         try pmt("board", "create", "P", "A", "Done")
         #expect(throws: PMTError.self) { try pmt("task", "add", "P", "t", "--notes") }
-        #expect(try pmt("help").contains("Data file: ~/.config/openpmtools/boards.json (override with PMT_CONFIG)"))
+        #expect(try pmt("help").contains("Data file: Kanban/boards.json in the FF Claude vault (override with PMT_CONFIG)"))
     }
 
     @Test func cliColumnMoveIsOneBased() throws {

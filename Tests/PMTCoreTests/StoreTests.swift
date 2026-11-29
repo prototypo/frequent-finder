@@ -40,3 +40,42 @@ import FFCore
     defer { unsetenv("PMT_CONFIG") }
     #expect(BoardsStore.defaultURL.path == NSHomeDirectory() + "/x/boards.json")
 }
+
+@Test func boardsMoveToTheVaultOneTime() throws {
+    let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("pmt-move-\(UUID().uuidString)")
+    let old = dir.appendingPathComponent("config/openpmtools/boards.json"), new = dir.appendingPathComponent("FF Claude/Kanban/boards.json")
+    let fm = FileManager.default
+    var file = BoardsFile()
+    let project = UUID()
+    try file.createBoard(project: project, columns: ["To Do", "Done"])
+    try file.addCard(project: project, title: "A task")
+    try BoardsStore(url: old).save(file)
+    // As read back from the file: a saved time has whole seconds.
+    file = try BoardsStore(url: old).load()
+
+    // No vault folder yet: nothing moves.
+    #expect(try !BoardsStore.migrate(from: old, to: new, environment: [:]))
+    try fm.createDirectory(at: dir.appendingPathComponent("FF Claude"), withIntermediateDirectories: true)
+    // `$PMT_CONFIG` names the file: nothing moves.
+    #expect(try !BoardsStore.migrate(from: old, to: new, environment: ["PMT_CONFIG": "/x"]))
+    #expect(fm.fileExists(atPath: old.path) && !fm.fileExists(atPath: new.path))
+
+    // The move: the vault has the same boards, and the old file stays as a copy with its new name.
+    #expect(try BoardsStore.migrate(from: old, to: new, environment: [:]))
+    #expect(try BoardsStore(url: new).load() == file)
+    #expect(!fm.fileExists(atPath: old.path))
+    let copy = old.deletingLastPathComponent().appendingPathComponent(BoardsStore.movedName)
+    #expect(try BoardsStore(url: copy).load() == file)
+
+    // A second time, or an old file that comes back: the vault's boards stay.
+    try BoardsStore(url: old).save(BoardsFile())
+    #expect(try !BoardsStore.migrate(from: old, to: new, environment: [:]))
+    #expect(try BoardsStore(url: new).load() == file)
+
+    // A file that cannot be read is not moved.
+    let bad = dir.appendingPathComponent("bad/boards.json"), other = dir.appendingPathComponent("FF Claude/Other/boards.json")
+    try fm.createDirectory(at: bad.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("not json".utf8).write(to: bad)
+    #expect(throws: (any Error).self) { try BoardsStore.migrate(from: bad, to: other, environment: [:]) }
+    #expect(fm.fileExists(atPath: bad.path) && !fm.fileExists(atPath: other.path))
+}
