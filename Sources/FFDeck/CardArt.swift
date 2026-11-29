@@ -18,6 +18,9 @@ struct CardArt: View {
             }
         }
         .clipped()
+        // A picture that fills its card is larger than the card. The part outside is cut off for the eye only:
+        // it still takes mouse clicks, and so it covered the Theme menu when the board showed. Art never takes the mouse.
+        .allowsHitTesting(false)
     }
 
     /// The same name always gives the same colours and shape.

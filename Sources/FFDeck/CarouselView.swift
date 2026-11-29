@@ -20,6 +20,10 @@ struct RootView: View {
                     .opacity(0.6)
                     .id(model.index)
                     .transition(.opacity)
+                // The cards are a layer of their own, and the swipe to the next project belongs to that layer only.
+                // The Theme menu and the board are not inside it. A gesture over the whole overlay saw every
+                // mouse press: after a menu, or a drag on the board, it did not let go.
+                ZStack {
                 ForEach(Array(names.enumerated()), id: \.element) { i, _ in
                     let slot = slot(of: i)
                     // Only the middle card and its neighbours are built; the next ones out stay ready, unseen.
@@ -37,10 +41,16 @@ struct RootView: View {
                             .offset(x: CGFloat(slot) * width * 0.42, y: model.showsBoard ? -height * 0.5 : 0)
                             .zIndex(slot == 0 ? 1 : 0)
                             .onTapGesture { model.tap(i) }
-                            // The cards are out of sight while the board shows; they must not take the mouse.
-                            .allowsHitTesting(!model.showsBoard)
                     }
                 }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(.rect)
+                .gesture(DragGesture(minimumDistance: 40).onEnded { drag in
+                    if abs(drag.translation.width) > 52 { model.step(drag.translation.width < 0 ? 1 : -1) }
+                })
+                // The cards are out of sight while the board shows; they must not take the mouse.
+                .allowsHitTesting(!model.showsBoard)
                 if let board = model.board {
                     // A tab below the middle card: the card's Kanban board is "under" it.
                     let columns = model.columns(of: board)
@@ -77,7 +87,8 @@ struct RootView: View {
                     .font(.system(size: 15))
                     .padding(28)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .zIndex(2)
+                    // Above the cards, the board and the error message: nothing may cover the menu.
+                    .zIndex(5)
                 }
                 if let error = model.error {
                     Text(error)
@@ -93,10 +104,6 @@ struct RootView: View {
             }
             .animation(glide, value: model.index)
             .animation(glide, value: model.showsBoard)
-            // The swipe to the next project. It is off while the board shows: a drag there must not start it at all.
-            .gesture(DragGesture(minimumDistance: 40).onEnded { drag in
-                if abs(drag.translation.width) > 52 { model.step(drag.translation.width < 0 ? 1 : -1) }
-            }, including: model.showsBoard ? .subviews : .all)
         }
         .ignoresSafeArea()
         .foregroundStyle(.white)
