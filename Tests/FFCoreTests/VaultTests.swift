@@ -425,3 +425,11 @@ private func tempVaults() throws -> Vaults {
     #expect(ProjectCard(name: "New name", human: ProjectNote(markdown: "---\nid: \(renamed.id.uuidString)\n---\n")).projectID(in: config) == renamed.id)
     #expect(ProjectCard(name: "Not in the list").projectID(in: config) == nil)
 }
+
+@Test func aCardKnowsWhatMakesIt() {
+    let note = ProjectNote(markdown: "## Links\n")
+    // The owner's note makes a project card, also when a prompt has the same name.
+    #expect(ProjectCard(name: "Work", human: note, claude: note).kind(jobs: ["Work"]) == .project)
+    #expect(ProjectCard(name: "AI News", claude: note).kind(jobs: ["ai news"]) == .prompt)
+    #expect(ProjectCard(name: "Ideas", claude: note).kind(jobs: ["AI News"]) == .claude)
+}

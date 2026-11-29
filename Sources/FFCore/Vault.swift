@@ -185,6 +185,13 @@ public struct Vaults: Equatable, Sendable {
     /// The theme that `Settings.md` in the AI's vault names. Nil when it names none.
     public func currentTheme() -> String? { note("Settings.md")?.properties["theme"] }
 
+    /// The names of the daily jobs: the prompt notes in `Scheduled/` of the AI's vault, in the order of the alphabet.
+    public func jobNames() -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(at: claude.appendingPathComponent("Scheduled"), includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.pathExtension == "md" }.map { $0.deletingPathExtension().lastPathComponent }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
     /// The names of all themes: the notes in `Themes/` of the AI's vault, in the order of the alphabet.
     public func themeNames() -> [String] {
         ((try? FileManager.default.contentsOfDirectory(at: claude.appendingPathComponent("Themes"), includingPropertiesForKeys: nil)) ?? [])
@@ -500,6 +507,22 @@ public struct ProjectCard: Identifiable, Equatable, Sendable {
 
     /// The owner's value, else the AI's.
     public func property(_ key: String) -> String? { human?.properties[key] ?? claude?.properties[key] }
+
+    /// What makes the card. `jobs` are the names of the prompt notes in `Scheduled/`.
+    public func kind(jobs: [String]) -> CardKind {
+        if human != nil { return .project }
+        return jobs.contains { $0.caseInsensitiveCompare(name) == .orderedSame } ? .prompt : .claude
+    }
+}
+
+/// What makes a card. The raw value is the word the Deck shows in the card's corner.
+public enum CardKind: String, Sendable {
+    /// The owner's note. The AI can add groups to it.
+    case project = "Project"
+    /// A prompt in `Scheduled/`: the daily job asks Claude and writes the card.
+    case prompt = "Prompt"
+    /// A note that an AI session wrote, with no owner's note and no prompt.
+    case claude = "Claude"
 }
 
 /// FNV-1a. The same on every run, unlike `Hasher`, so a name always draws the same picture.
