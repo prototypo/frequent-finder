@@ -27,21 +27,29 @@ extension DeckModel {
         let next = Calendar.current.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(86400)
         func clock(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
         // ponytail: read on the main thread; one day of events is small. Move it off when the card feels slow.
-        agenda = calendars.events(matching: calendars.predicateForEvents(withStart: day, end: next, calendars: nil))
-            .filter { $0.status != .canceled }
-            .sorted { ($0.isAllDay ? 0 : 1, $0.startDate, $0.title ?? "") < ($1.isAllDay ? 0 : 1, $1.startDate, $1.title ?? "") }
-            .map { event in
-                let starts = event.startDate >= day, ends = event.endDate <= next
+        // EventKit says an event always has its dates and its calendar, but it can give none: an event of a calendar
+        // that goes away, for example. Such an event has no time or no place to show, and a force-unwrap ends the app.
+        let events: [(event: EKEvent, start: Date, end: Date)] = calendars
+            .events(matching: calendars.predicateForEvents(withStart: day, end: next, calendars: nil))
+            .compactMap { event in
+                guard event.status != .canceled, let start = event.startDate as Date?, let end = event.endDate as Date? else { return nil }
+                return (event, start, end)
+            }
+        agenda = events
+            .sorted { ($0.event.isAllDay ? 0 : 1, $0.start, $0.event.title ?? "") < ($1.event.isAllDay ? 0 : 1, $1.start, $1.event.title ?? "") }
+            .map { event, start, end in
+                let starts = start >= day, ends = end <= next
                 let time = event.isAllDay || (!starts && !ends) ? "All day"
-                    : !starts ? "until \(clock(event.endDate))"
-                    : !ends ? "from \(clock(event.startDate))"
-                    : "\(clock(event.startDate)) – \(clock(event.endDate))"
-                return AgendaItem(id: "\(event.eventIdentifier ?? "") \(event.startDate.timeIntervalSince1970)",
+                    : !starts ? "until \(clock(end))"
+                    : !ends ? "from \(clock(start))"
+                    : "\(clock(start)) – \(clock(end))"
+                let calendar = event.calendar as EKCalendar?
+                return AgendaItem(id: "\(event.eventIdentifier ?? "") \(start.timeIntervalSince1970)",
                                   title: event.title ?? "No title",
                                   time: time,
-                                  detail: [event.calendar.title, event.location ?? ""].filter { !$0.isEmpty }.joined(separator: "  ·  "),
-                                  color: Color(nsColor: event.calendar.color),
-                                  end: event.endDate)
+                                  detail: [calendar?.title ?? "", event.location ?? ""].filter { !$0.isEmpty }.joined(separator: "  ·  "),
+                                  color: calendar.map { Color(nsColor: $0.color) } ?? .gray,
+                                  end: end)
             }
     }
 }

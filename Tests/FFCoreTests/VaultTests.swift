@@ -196,6 +196,34 @@ private func tempVaults() throws -> Vaults {
     #expect(Vaults(human: vaults.claude, claude: vaults.human).loadCards().count == 3)
 }
 
+@Test func projectNotesGetAnIDOneTime() throws {
+    let id = UUID()
+    // After the type line; else first; an empty id line gets the value; no properties: they are made.
+    #expect(Vaults.addingID(id, to: "---\ntype: project\nstatus: active\n---\n## Files\n") == "---\ntype: project\nid: \(id.uuidString)\nstatus: active\n---\n## Files\n")
+    #expect(Vaults.addingID(id, to: "---\nstatus: active\n---\nText") == "---\nid: \(id.uuidString)\nstatus: active\n---\nText")
+    #expect(Vaults.addingID(id, to: "---\ntype: project\nid:\n---\n") == "---\ntype: project\nid: \(id.uuidString)\n---\n")
+    #expect(Vaults.addingID(id, to: "## Files\n- a\n") == "---\nid: \(id.uuidString)\n---\n## Files\n- a\n")
+    #expect(Vaults.addingID(id, to: "---\r\ntype: project\r\n---\r\nA\r\n") == "---\r\ntype: project\r\nid: \(id.uuidString)\r\n---\r\nA\r\n")
+
+    let vaults = try tempVaults()
+    let folder = vaults.human.path + "/Projects"
+    let known = UUID(), kept = UUID()
+    try write("---\ntype: project\norder: 2\n---\n## Notes\n--- a rule, not properties\n", folder + "/Known.md")
+    try write("---\ntype: project\n---\n", folder + "/New.md")
+    try write("---\nid: \(kept.uuidString)\n---\n", folder + "/Has one.md")
+    try write("not a note", folder + "/readme.txt")
+    #expect(try vaults.addIDs { $0 == "Known" ? known : nil } == ["Known", "New"])
+    let cards = Dictionary(uniqueKeysWithValues: vaults.loadCards().map { ($0.name, $0) })
+    #expect(cards["Known"]?.property("id") == known.uuidString)
+    #expect(UUID(uuidString: cards["New"]?.property("id") ?? "") != nil)
+    #expect(cards["Has one"]?.property("id") == kept.uuidString)
+    // Only the one line is new.
+    #expect(try String(contentsOfFile: folder + "/Known.md", encoding: .utf8) == "---\ntype: project\nid: \(known.uuidString)\norder: 2\n---\n## Notes\n--- a rule, not properties\n")
+    // A second time changes nothing.
+    #expect(try vaults.addIDs { _ in UUID() }.isEmpty)
+    #expect(cards["Known"]?.projectID(in: Config()) == known)
+}
+
 @Test func vaultsAreWhereTheOwnerChose() throws {
     let dir = try makeTempDir()
     let settings = URL(fileURLWithPath: dir + "/config/deck.json"), old = URL(fileURLWithPath: dir + "/Dropbox")
