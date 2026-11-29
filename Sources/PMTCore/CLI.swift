@@ -11,6 +11,7 @@ public enum PMTCLI {
       pmt board <project> [--json]
       pmt board create <project> <column> <column>...   (the last column is Done)
       pmt board delete <project> [--force]
+      pmt board undelete <project>
       pmt board list [--json]
       pmt board attach <project-id> <project-name>
       pmt column add <project> <name> [--at N]
@@ -22,9 +23,11 @@ public enum PMTCLI {
       pmt task move <id> <column>
       pmt task done <id>
       pmt task delete <id>
+      pmt task undelete <id>
       pmt task restore <id>
       pmt task show <id>
       pmt search <text> [--done] [--json]
+      pmt trash                             (deleted tasks and boards; they stay 30 days)
       pmt help
     Positions (--at, column move) count from 1.
     Data file: Kanban/boards.json in the FF Claude vault (override with PMT_CONFIG)
@@ -126,7 +129,13 @@ public enum PMTCLI {
                 return try edit { f, c in try f.createBoard(project: try c.resolve(r[0]).id, columns: Array(r.dropFirst())); return "" }
             case "delete":
                 guard r.count == 1 else { throw PMTError.usage(usage) }
-                return try edit { f, c in try f.deleteBoard(project: try c.resolve(r[0]).id, force: force); return "" }
+                // To the trash: `pmt board undelete` brings it back.
+                try store.trashBoard(project: try catalog(try store.load()).resolve(r[0]).id, force: force, ff: ff, now: now)
+                return ""
+            case "undelete":
+                guard r.count == 1 else { throw PMTError.usage(usage) }
+                try store.undeleteBoard(project: try catalog(try store.load()).resolve(r[0]).id, ff: ff)
+                return ""
             case "list":
                 guard r.isEmpty else { throw PMTError.usage(usage) }
                 let f = try store.load(), c = catalog(f)
@@ -213,7 +222,9 @@ public enum PMTCLI {
                     try f.moveCard(r[0], to: last, now: now)
                     return "Archived \(r[0])"
                 }
-            case ("delete", 1): return try edit { f, _ in try f.deleteCard(r[0]); return "" }
+            // To the trash: `pmt task undelete` brings it back.
+            case ("delete", 1): try store.trashCard(r[0], ff: ff, now: now); return ""
+            case ("undelete", 1): try store.undeleteCard(r[0], ff: ff); return ""
             case ("restore", 1): return try edit { f, _ in try f.restoreCard(r[0]); return "" }
             case ("show", 1):
                 let f = try store.load()
@@ -228,6 +239,14 @@ public enum PMTCLI {
                 return s
             default: throw PMTError.usage(usage)
             }
+
+        case "trash":
+            try need(0)
+            let bin = try store.trash.load(), c = catalog(try store.load())
+            func day(_ d: Date) -> String { String(ISO8601DateFormatter().string(from: d).prefix(10)) }
+            let lines = bin.boards.map { "board\t\(projectName(c, $0.board.project))\tdeleted \(day($0.deleted))" }
+                + bin.tasks.map { "\($0.card.id)\t\(projectName(c, $0.project))\t\($0.column ?? "Done")\t\($0.card.title)\tdeleted \(day($0.deleted))" }
+            return lines.isEmpty ? "The trash is empty." : lines.joined(separator: "\n")
 
         case "search":
             guard a.count == 1 else { throw PMTError.usage(usage) }

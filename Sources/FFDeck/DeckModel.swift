@@ -60,6 +60,10 @@ final class DeckModel {
     var bigBoard = false
     /// The project a new task on the Big Board goes to. The "new task" panel there lets the owner change it.
     var newTaskProject: UUID?
+    /// The deleted tasks and boards that can still come back. See `PMTCore.Trash`.
+    var trash = Trash()
+    /// The place of the chosen task in the board's "deleted tasks" panel. Nil when the panel is not open.
+    var undeleteChoice: Int?
     /// The local day, for the words of due days and for priorities that a due day raises.
     var today = Day.today()
     /// Today's events, for the first card. Nil when the app may not read the calendars. See `loadAgenda`.
@@ -135,6 +139,7 @@ final class DeckModel {
             }.value
             today = Day.today()
             if let file, file != boardsFile { boardsFile = file }
+            loadTrash()
             // A card that the old project list does not know can have a project of its own in the boards file, by its name.
             var known = ids
             for card in new where known[card.name] == nil {
