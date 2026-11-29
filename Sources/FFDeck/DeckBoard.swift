@@ -67,6 +67,34 @@ extension DeckModel {
         }
     }
 
+    /// The names a new board starts with. The last column is Done.
+    static let firstColumns = "To Do, Doing, Done"
+
+    /// Opens the "new board" panel for the middle card, when it is a project of the owner's with no board.
+    func startBoard() {
+        guard let card, card.human != nil, board == nil else { return }
+        error = nil
+        boardSetup = Self.firstColumns
+    }
+
+    /// Makes the board with the columns typed in the panel, and shows it. A card that the old project list does
+    /// not know gets a project of its own in the boards file, with the card's name. The core checks the names.
+    func createBoard() {
+        guard let card, let text = boardSetup else { return }
+        let names = text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let ff = Catalog.loadFrequentFinder().config
+        var project = projectIDs[card.name]
+        let made = change { file in
+            let id = try project ?? file.addOwnProject(card.name, ff: ff)
+            project = id
+            try file.createBoard(project: id, columns: names)
+        }
+        guard made, let project else { return }
+        projectIDs[card.name] = project
+        boardSetup = nil
+        showBoard()
+    }
+
     func hideBoard() {
         showsBoard = false
         newTaskTitle = nil

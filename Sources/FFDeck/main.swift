@@ -88,7 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if modifiers == .command, event.keyCode == kVK_ANSI_Q { NSApp.terminate(nil) }
         guard modifiers.isEmpty else { return false }
         // The "new task" field or the task editor is open: it takes the keys.
-        if model.newTaskTitle != nil || model.taskDraft != nil { return false }
+        if model.newTaskTitle != nil || model.taskDraft != nil || model.boardSetup != nil { return false }
         let shift = event.modifierFlags.contains(.shift)
         if model.searchText != nil {
             // The search is open: the arrows choose a task and Return goes to it. Every other key goes to the search field.
@@ -130,8 +130,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         switch Int(event.keyCode) {
         case kVK_LeftArrow: model.step(-1)
         case kVK_RightArrow: model.step(1)
-        // The Kanban board is "below" its card: shift-down shows it.
-        case kVK_DownArrow: shift ? model.showBoard() : model.move(1)
+        // The Kanban board is "below" its card: shift-down shows it, or offers to make one.
+        case kVK_DownArrow: shift ? (model.board != nil ? model.showBoard() : model.startBoard()) : model.move(1)
         case kVK_UpArrow: model.move(-1)
         case kVK_Return, kVK_ANSI_KeypadEnter: model.activate()
         case kVK_Escape: hide()

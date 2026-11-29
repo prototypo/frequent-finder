@@ -70,6 +70,13 @@ struct RootView: View {
                         .opacity(model.showsBoard ? 1 : 0)
                         .zIndex(3)
                         .id("board \(model.index)")
+                } else if model.card?.human != nil {
+                    // A project with no board: a dim tab says that shift-down makes one.
+                    NewBoardTab()
+                        .frame(width: width * 0.5)
+                        .offset(y: height * 0.37 + BoardTab.height / 2)
+                        .id(model.index)
+                        .transition(.opacity)
                 }
                 if !model.themes.isEmpty {
                     // In the top strip of the screen, which no card covers.
@@ -90,12 +97,16 @@ struct RootView: View {
                     // Above the cards, the board and the error message: nothing may cover the menu.
                     .zIndex(5)
                 }
+                if model.boardSetup != nil {
+                    Color.black.opacity(0.55).contentShape(.rect).onTapGesture { model.boardSetup = nil }.zIndex(6)
+                    BoardSetup(name: model.card?.name ?? "").zIndex(6)
+                }
                 if model.searchText != nil {
                     // Above the cards and the board, which are dim and take no clicks while the search is open.
                     Color.black.opacity(0.55).contentShape(.rect).onTapGesture { model.closeSearch() }.zIndex(6)
                     SearchView().zIndex(6)
                 }
-                if let error = model.error, model.searchText == nil {
+                if let error = model.error, model.searchText == nil, model.boardSetup == nil {
                     Text(error)
                         .font(.title3)
                         .padding(.horizontal, 16)

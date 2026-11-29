@@ -48,6 +48,8 @@ final class DeckModel {
     var searchChoice = 0
     /// The id of the finished task the search asks about before it brings it back.
     var restoringHit: String?
+    /// The column names typed in the "new board" panel, with commas between them. Nil when the panel is not open.
+    var boardSetup: String?
     /// The local day, for the words of due days and for priorities that a due day raises.
     var today = Day.today()
     /// Today's events, for the first card. Nil when the app may not read the calendars. See `loadAgenda`.
@@ -120,7 +122,12 @@ final class DeckModel {
             }.value
             today = Day.today()
             if let file, file != boardsFile { boardsFile = file }
-            if ids != projectIDs { projectIDs = ids }
+            // A card that the old project list does not know can have a project of its own in the boards file, by its name.
+            var known = ids
+            for card in new where known[card.name] == nil {
+                known[card.name] = boardsFile.ownProjects.first { VaultSetup.fileName(for: $0.name).caseInsensitiveCompare(card.name) == .orderedSame }?.id
+            }
+            if known != projectIDs { projectIDs = known }
             self.pictures = pictures
             if themes != self.themes { self.themes = themes }
             if theme != self.theme { self.theme = theme }
