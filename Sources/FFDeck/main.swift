@@ -88,10 +88,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         switch Int(event.keyCode) {
         case kVK_LeftArrow: model.step(-1)
         case kVK_RightArrow: model.step(1)
-        case kVK_DownArrow: model.move(1)
-        case kVK_UpArrow: model.move(-1)
-        case kVK_Return, kVK_ANSI_KeypadEnter: model.activate()
-        case kVK_Escape: hide()
+        // The Kanban board is "below" its card: shift-down shows it, shift-up or esc goes back to the card.
+        case kVK_DownArrow: event.modifierFlags.contains(.shift) ? model.showBoard() : model.move(1)
+        case kVK_UpArrow: event.modifierFlags.contains(.shift) ? model.hideBoard() : model.move(-1)
+        case kVK_Return, kVK_ANSI_KeypadEnter: model.showsBoard ? model.openBoard() : model.activate()
+        case kVK_Escape: model.showsBoard ? model.hideBoard() : hide()
         case kVK_ANSI_E: model.edit(model.card)
         case kVK_ANSI_T: model.nextTheme()
         default: return false

@@ -30,13 +30,32 @@ struct RootView: View {
                             .shadow(color: .black.opacity(0.5), radius: 40, x: 16, y: 30)
                             .saturation(slot == 0 ? 1 : 0.86)
                             .brightness(slot == 0 ? 0 : -0.18)
-                            .opacity(slot == 0 ? 1 : abs(slot) == 1 ? 0.7 : 0)
+                            .opacity(model.showsBoard ? 0 : slot == 0 ? 1 : abs(slot) == 1 ? 0.7 : 0)
                             .scaleEffect(slot == 0 ? 1 : 0.8)
                             .rotation3DEffect(.degrees(Double(-4 * slot)), axis: (0, 1, 0))
-                            .offset(x: CGFloat(slot) * width * 0.42)
+                            // The cards go up and out when the board comes up from below.
+                            .offset(x: CGFloat(slot) * width * 0.42, y: model.showsBoard ? -height * 0.5 : 0)
                             .zIndex(slot == 0 ? 1 : 0)
                             .onTapGesture { model.tap(i) }
                     }
+                }
+                if let board = model.board {
+                    // A tab below the middle card: the card's Kanban board is "under" it.
+                    BoardTab(board: board)
+                        .frame(width: width * 0.5)
+                        .offset(y: height * 0.37 + BoardTab.height / 2)
+                        .opacity(model.showsBoard ? 0 : 1)
+                        .id(model.index)
+                        .transition(.opacity)
+                    // The board itself waits below the screen and comes up in place of the cards.
+                    BoardCard(name: model.card?.name ?? "", board: board, art: art(for: model.card))
+                        .frame(width: width * 0.86, height: height * 0.8)
+                        .clipShape(.rect(cornerRadius: 16))
+                        .shadow(color: .black.opacity(0.5), radius: 40, x: 16, y: 30)
+                        .offset(y: model.showsBoard ? 0 : height)
+                        .opacity(model.showsBoard ? 1 : 0)
+                        .zIndex(3)
+                        .id("board \(model.index)")
                 }
                 if !model.themes.isEmpty {
                     // In the top strip of the screen, which no card covers.
@@ -67,6 +86,7 @@ struct RootView: View {
                 }
             }
             .animation(glide, value: model.index)
+            .animation(glide, value: model.showsBoard)
             .gesture(DragGesture(minimumDistance: 40).onEnded { drag in
                 if abs(drag.translation.width) > 52 { model.step(drag.translation.width < 0 ? 1 : -1) }
             })
@@ -93,6 +113,113 @@ private func art(for card: ProjectCard?, in model: DeckModel) -> CardArt {
 
 extension RootView {
     fileprivate func art(for card: ProjectCard?) -> CardArt { FrequentFinderDeck.art(for: card, in: model) }
+}
+
+/// The sign below a card that it has a Kanban board: the board's columns with their task counts.
+/// A click, or shift-down, shows the board.
+struct BoardTab: View {
+    @Environment(DeckModel.self) private var model
+    let board: Kanban.Board
+
+    static let height: CGFloat = 46
+
+    var body: some View {
+        Button {
+            model.showBoard()
+        } label: {
+            HStack(spacing: 18) {
+                Label("Kanban board", systemImage: "rectangle.split.3x1").fontWeight(.semibold)
+                ForEach(Array(board.columns.enumerated()), id: \.offset) { _, column in
+                    Text("\(column.name) \(column.tasks.count)").opacity(0.75).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Text("⇧↓ show").opacity(0.6).fixedSize()
+            }
+            .font(.system(size: 15))
+            .padding(.horizontal, 22)
+            .frame(maxWidth: .infinity)
+            .frame(height: Self.height)
+            .background(.white.opacity(0.14), in: .rect(bottomLeadingRadius: 14, bottomTrailingRadius: 14))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Show the Kanban board. " + board.columns.map { "\($0.name): \($0.tasks.count)" }.joined(separator: ", "))
+    }
+}
+
+/// A project's Kanban board as one wide card: its columns side by side, each with its tasks. Read only;
+/// Return opens the board in OpenPMTools, where tasks are changed.
+struct BoardCard: View {
+    let name: String
+    let board: Kanban.Board
+    let art: CardArt
+
+    var body: some View {
+        ZStack {
+            art
+            Color.black.opacity(0.75)
+            VStack(alignment: .leading, spacing: 14) {
+                Text("KANBAN BOARD").font(.system(size: 15, weight: .semibold)).tracking(2).opacity(0.7)
+                Text(name).font(.system(size: 40, weight: .semibold)).lineLimit(1)
+                HStack(alignment: .top, spacing: 16) {
+                    ForEach(Array(board.columns.enumerated()), id: \.offset) { _, column in
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("\(column.name.uppercased())  \(column.tasks.count)")
+                                .font(.system(size: 13, weight: .semibold))
+                                .tracking(1.5)
+                                .opacity(0.65)
+                                .lineLimit(1)
+                            ScrollView {
+                                // Lazy: a "Done" column can have more than a hundred tasks.
+                                LazyVStack(alignment: .leading, spacing: 8) {
+                                    if column.tasks.isEmpty { Text("No tasks").font(.system(size: 15)).opacity(0.5) }
+                                    ForEach(Array(column.tasks.enumerated()), id: \.offset) { _, task in
+                                        TaskTile(task: task)
+                                    }
+                                }
+                            }
+                        }
+                        .padding(14)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .background(.white.opacity(0.08), in: .rect(cornerRadius: 14))
+                    }
+                }
+                Text("⇧↑ card     ← → project     ⏎ open in OpenPMTools     esc back")
+                    .font(.system(size: 14))
+                    .opacity(0.6)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .padding(36)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Kanban board of \(name)")
+    }
+}
+
+/// One task on the board: its title, then its priority and due day when it has them, then the start of its notes.
+struct TaskTile: View {
+    let task: Kanban.Task
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(task.title).font(.system(size: 16, weight: .medium)).lineLimit(3)
+            if !facts.isEmpty { Text(facts).font(.system(size: 12, weight: .semibold)).opacity(0.8) }
+            if let notes = task.notes, !notes.isEmpty {
+                Text(notes).font(.system(size: 13)).opacity(0.6).lineLimit(2)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.white.opacity(0.1), in: .rect(cornerRadius: 8))
+        .accessibilityElement(children: .combine)
+    }
+
+    /// "High priority  ·  Due 30 Nov": words, not colour, say what matters.
+    private var facts: String {
+        let due = task.due.flatMap { try? Date($0, strategy: .iso8601.year().month().day()) }
+            .map { "Due \($0.formatted(.dateTime.day().month(.abbreviated)))" }
+        return [task.priority.map { "\($0.capitalized) priority" }, due].compactMap { $0 }.joined(separator: "  ·  ")
+    }
 }
 
 /// One card, always filled with its project. `card` is nil for the Scheduled card.

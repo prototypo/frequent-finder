@@ -29,7 +29,7 @@ final class DeckModel {
     /// Pictures from the AI's vault, by card name.
     private(set) var art: [String: CGImage] = [:]
     /// The link to the Kanban board, by card name, for the cards that have a board.
-    private(set) var boards: [String: String] = [:]
+    private(set) var boards: [String: Kanban.Board] = [:]
     /// Today's events, for the first card. Nil when the app may not read the calendars. See `loadAgenda`.
     var agenda: [AgendaItem]?
     @ObservationIgnored let calendars = EKEventStore()
@@ -52,7 +52,7 @@ final class DeckModel {
     private func sections(of card: ProjectCard?) -> [(NoteSection, Bool)] {
         guard let card else { return [] }
         let project = [card.property("path").map { Resource(label: "Project folder", target: $0) },
-                       boards[card.name].map { Resource(label: "Kanban board", target: $0) }]
+                       boards[card.name].map { Resource(label: "Kanban board", target: $0.link) }]
             .compactMap { $0 }.map { NoteSection.Line.resource($0, indent: 0) }
         return (project.isEmpty ? [] : [(NoteSection(title: "Project", lines: project), false)])
             + (card.human?.sections ?? []).map { ($0, false) } + (card.claude?.sections ?? []).map { ($0, true) }
@@ -93,7 +93,7 @@ final class DeckModel {
             let (new, links, pictures, themes, theme) = await Task.detached {
                 let cards = vaults.loadCards()
                 // A broken or missing project list only means no card finds its board by name.
-                return (cards, Kanban.links(for: cards, config: (try? ConfigStore().load()) ?? Config(), boards: Kanban.boardProjects()),
+                return (cards, Kanban.boards(for: cards, config: (try? ConfigStore().load()) ?? Config(), columns: Kanban.columns()),
                         vaults.pictures(for: cards), vaults.themeNames(), vaults.currentTheme())
             }.value
             self.pictures = pictures
@@ -103,6 +103,7 @@ final class DeckModel {
                 let name = card?.name
                 cards = new
                 boards = links
+                if board == nil { showsBoard = false }
                 if let name, let i = new.firstIndex(where: { $0.name == name }) {
                     index = i + 1
                 } else {
@@ -136,13 +137,14 @@ final class DeckModel {
     /// Moves round the ring.
     func step(_ by: Int) {
         error = nil
+        showsBoard = false
         index = ((index + by) % count + count) % count
         row = 0
         refreshGit()
     }
 
     func move(_ by: Int) {
-        guard !rows.isEmpty else { return }
+        guard !rows.isEmpty, !showsBoard else { return }
         row = min(max(row + by, 0), rows.count - 1)
     }
 
@@ -167,6 +169,22 @@ final class DeckModel {
     }
 
     func vault(_ fromClaude: Bool) -> URL { fromClaude ? vaults.claude : vaults.human }
+
+    /// The middle card's Kanban board, when it has one.
+    var board: Kanban.Board? { card.flatMap { boards[$0.name] } }
+    /// The board is shown in place of the cards. False again when the middle card changes or has no board.
+    private(set) var showsBoard = false
+
+    /// Shows the middle card's Kanban board in the Deck, when it has one.
+    func showBoard() { showsBoard = board != nil }
+
+    func hideBoard() { showsBoard = false }
+
+    /// Opens the middle card's Kanban board in OpenPMTools.
+    func openBoard() {
+        guard let board else { return }
+        open { try Launcher.open(board.link) }
+    }
 
     /// Opens a card's note in Obsidian: the owner's note when there is one, else the AI's.
     /// The Scheduled card has no note yet, so it opens the AI's vault, where `Scheduled/` is.

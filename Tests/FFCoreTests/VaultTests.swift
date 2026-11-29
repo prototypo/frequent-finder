@@ -345,11 +345,18 @@ private func tempVaults() throws -> Vaults {
     let dir = try makeTempDir()
     let byName = Project(name: "By: Name", path: nil), renamed = Project(name: "Old name", path: nil), noBoard = Project(name: "No board", path: nil)
     try write("""
-        {"boards": [{"project": "\(byName.id.uuidString)", "columns": []}, {"project": "\(renamed.id.uuidString.lowercased())"}], "ownProjects": []}
+        {"boards": [{"project": "\(byName.id.uuidString)", "columns": [
+            {"id": "a", "name": "To Do", "tasks": [{"id": "1", "title": "One", "notes": "N", "priority": "high", "due": "2026-11-30"}, {"id": "2", "title": "Two"}]},
+            {"id": "b", "name": "Done", "tasks": []}
+        ]}, {"project": "\(renamed.id.uuidString.lowercased())"}], "ownProjects": []}
         """, dir + "/boards.json")
-    let boards = Kanban.boardProjects(at: URL(fileURLWithPath: dir + "/boards.json"))
-    #expect(boards == [byName.id, renamed.id])
-    #expect(Kanban.boardProjects(at: URL(fileURLWithPath: dir + "/none.json")).isEmpty)
+    let columns = Kanban.columns(at: URL(fileURLWithPath: dir + "/boards.json"))
+    let toDoAndDone = [
+        Kanban.Column(name: "To Do", tasks: [Kanban.Task(title: "One", notes: "N", priority: "high", due: "2026-11-30"), Kanban.Task(title: "Two")]),
+        Kanban.Column(name: "Done", tasks: []),
+    ]
+    #expect(columns == [byName.id: toDoAndDone, renamed.id: []])
+    #expect(Kanban.columns(at: URL(fileURLWithPath: dir + "/none.json")).isEmpty)
 
     let cards = [
         ProjectCard(name: "by- name"),
@@ -357,9 +364,9 @@ private func tempVaults() throws -> Vaults {
         ProjectCard(name: "No board"),
         ProjectCard(name: "Not in the list"),
     ]
-    #expect(Kanban.links(for: cards, config: Config(projects: [byName, renamed, noBoard]), boards: boards) == [
-        "by- name": "openpmtools://project/\(byName.id.uuidString.lowercased())",
-        "New name": "openpmtools://project/\(renamed.id.uuidString.lowercased())",
+    #expect(Kanban.boards(for: cards, config: Config(projects: [byName, renamed, noBoard]), columns: columns) == [
+        "by- name": Kanban.Board(link: "openpmtools://project/\(byName.id.uuidString.lowercased())", columns: toDoAndDone),
+        "New name": Kanban.Board(link: "openpmtools://project/\(renamed.id.uuidString.lowercased())", columns: []),
     ])
     #expect(Resource(label: "Kanban board", target: "openpmtools://project/x").kind == .other)
 }
