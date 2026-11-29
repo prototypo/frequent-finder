@@ -1,0 +1,147 @@
+import FFCore
+import Foundation
+import PMTCore
+
+/// One column of a Kanban board, ready to show.
+struct BoardColumn: Identifiable {
+    let id: String
+    let name: String
+    /// How many tasks the column has. For Done this counts every finished task, not only the ones shown.
+    let total: Int
+    let isDone: Bool
+    let tasks: [BoardTask]
+}
+
+/// One task of a board, ready to show.
+struct BoardTask: Identifiable {
+    let id: String
+    let title: String
+    let notes: String?
+    /// The priority that counts today: "!! High", or "! Medium (due soon)" when the due day raised it.
+    let priority: String?
+    /// "Overdue · 12 Nov", "Today", "In 2 days"; for a finished task, "Done 26 Nov".
+    let date: String?
+}
+
+/// The Kanban boards in the Deck. `PMTCore` reads, orders and changes them: the code that came from OpenPMTools.
+extension DeckModel {
+    /// The Done column shows this many finished tasks, the newest. Search finds the older ones.
+    static let doneShown = 10
+
+    func board(of card: ProjectCard?) -> Board? {
+        card.flatMap { projectIDs[$0.name] }.flatMap { boardsFile.board(for: $0) }
+    }
+
+    /// The middle card's Kanban board, when it has one.
+    var board: Board? { board(of: card) }
+
+    /// A board's columns in the order and with the words OpenPMTools shows.
+    func columns(of board: Board) -> [BoardColumn] {
+        board.columns.enumerated().map { i, column in
+            guard i == board.columns.count - 1 else {
+                let tasks = displayOrder(column.tasks, today: today) { $0 }.map { card in
+                    BoardTask(id: card.id, title: card.title, notes: card.notes,
+                              priority: card.effectivePriority(today: today)
+                                  .map { "\($0.symbol) \($0.label)" + (card.isRaised(today: today) ? " (due soon)" : "") },
+                              date: card.due.map { dueText($0, today: today) })
+                }
+                return BoardColumn(id: column.id, name: column.name, total: tasks.count, isDone: false, tasks: tasks)
+            }
+            // The last column is Done. A task that goes there is archived, and the column shows the newest of the archive.
+            let done = board.archive.sorted { $0.done > $1.done }.prefix(Self.doneShown).map {
+                BoardTask(id: $0.id, title: $0.title, notes: $0.notes, priority: nil,
+                          date: "Done \($0.done.formatted(.dateTime.day().month(.abbreviated)))")
+            }
+            return BoardColumn(id: column.id, name: column.name, total: board.archive.count, isDone: true, tasks: done)
+        }
+    }
+
+    /// Shows the middle card's Kanban board in place of the cards, when it has one.
+    func showBoard() {
+        guard let board else { return }
+        showsBoard = true
+        let columns = columns(of: board)
+        if !columns.contains(where: { $0.tasks.contains { $0.id == taskSelection } }) {
+            taskSelection = columns.first { !$0.tasks.isEmpty }?.tasks.first?.id
+        }
+    }
+
+    func hideBoard() {
+        showsBoard = false
+        newTaskTitle = nil
+    }
+
+    /// Moves the choice `dy` tasks down its column, or `dx` columns to the side. A column with no tasks is passed over.
+    func chooseTask(dx: Int, dy: Int) {
+        guard let board else { return }
+        let columns = columns(of: board)
+        guard let c = columns.firstIndex(where: { $0.tasks.contains { $0.id == taskSelection } }),
+              let r = columns[c].tasks.firstIndex(where: { $0.id == taskSelection }) else {
+            taskSelection = columns.first { !$0.tasks.isEmpty }?.tasks.first?.id
+            return
+        }
+        if dy != 0 { taskSelection = columns[c].tasks[min(max(r + dy, 0), columns[c].tasks.count - 1)].id }
+        var next = c + dx
+        while dx != 0, columns.indices.contains(next) {
+            if !columns[next].tasks.isEmpty {
+                taskSelection = columns[next].tasks[min(r, columns[next].tasks.count - 1)].id
+                break
+            }
+            next += dx
+        }
+    }
+
+    /// Moves the chosen task one column left or right. A task that goes to the last column is finished.
+    /// A finished task that goes left comes back to the column next to Done.
+    func moveTask(_ by: Int) {
+        guard let board else { return }
+        guard let id = taskSelection, board.columns.contains(where: { $0.tasks.contains { $0.id == id } }) || board.archive.contains(where: { $0.id == id }) else {
+            error = "Choose a task first: click it, or use the arrow keys."
+            return
+        }
+        error = nil
+        if let from = board.columns.firstIndex(where: { $0.tasks.contains { $0.id == id } }) {
+            guard board.columns.indices.contains(from + by) else { return }
+            change { try $0.moveCard(id, to: board.columns[from + by].name) }
+        } else if by < 0, board.columns.count >= 2, board.archive.contains(where: { $0.id == id }) {
+            // The core restores a task to the first column. From there it goes to the column next to Done.
+            let next = board.columns[board.columns.count - 2].name
+            change {
+                try $0.restoreCard(id)
+                if board.columns.count > 2 { try $0.moveCard(id, to: next) }
+            }
+        }
+    }
+
+    /// Finishes the chosen task: moves it to the last column.
+    func finishTask() {
+        guard let board, let id = taskSelection, let done = board.columns.last,
+              board.columns.contains(where: { $0.tasks.contains { $0.id == id } }) else { return }
+        change { try $0.moveCard(id, to: done.name) }
+    }
+
+    /// Adds the task typed in the "new task" field to the first column, and chooses it.
+    func addTask() {
+        guard let project = card.flatMap({ projectIDs[$0.name] }), let title = newTaskTitle else { return }
+        newTaskTitle = nil
+        guard !title.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        var id: String?
+        if change({ id = try $0.addCard(project: project, title: title) }) { taskSelection = id }
+    }
+
+    /// Applies a change to the newest contents of the boards file, and saves it with its sync stamps.
+    /// A boards file that cannot be read is never written.
+    @discardableResult
+    private func change(_ edit: (inout BoardsFile) throws -> Void) -> Bool {
+        do {
+            // A project list that cannot be read counts as empty. The store only uses it to drop
+            // own projects that are now in that list, so an empty one drops nothing.
+            boardsFile = try BoardsStore().update(ff: Catalog.loadFrequentFinder().config, edit)
+            error = nil
+            return true
+        } catch {
+            self.error = "\(error)"
+            return false
+        }
+    }
+}
