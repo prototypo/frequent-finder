@@ -432,4 +432,17 @@ private func tempVaults() throws -> Vaults {
     #expect(ProjectCard(name: "Work", human: note, claude: note).kind(jobs: ["Work"]) == .project)
     #expect(ProjectCard(name: "AI News", claude: note).kind(jobs: ["ai news"]) == .prompt)
     #expect(ProjectCard(name: "Ideas", claude: note).kind(jobs: ["AI News"]) == .claude)
+    // The job that wrote the card says what made it. An AI's note cannot name itself the owner's.
+    #expect(ProjectCard(name: "Weather", claude: ProjectNote(markdown: "---\ntype: script\n---\n")).kind(jobs: ["Weather"]) == .script)
+    #expect(ProjectCard(name: "News", claude: ProjectNote(markdown: "---\ntype: prompt\n---\n")).kind(jobs: []) == .prompt)
+    #expect(ProjectCard(name: "Old", claude: ProjectNote(markdown: "---\ntype: project\n---\n")).kind(jobs: []) == .claude)
+
+    // A run by hand waits: 5 minutes for a script, 30 for a prompt.
+    let now = Date(timeIntervalSince1970: 1_000_000)
+    #expect(CardKind.script.minutesToWait(last: nil, now: now) == 0)
+    #expect(CardKind.script.minutesToWait(last: now.addingTimeInterval(-10), now: now) == 5)
+    #expect(CardKind.script.minutesToWait(last: now.addingTimeInterval(-250), now: now) == 1)
+    #expect(CardKind.script.minutesToWait(last: now.addingTimeInterval(-300), now: now) == 0)
+    #expect(CardKind.prompt.minutesToWait(last: now.addingTimeInterval(-300), now: now) == 25)
+    #expect(CardKind.project.minutesToWait(last: now, now: now) == 0)
 }

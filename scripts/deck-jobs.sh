@@ -1,7 +1,10 @@
 #!/bin/zsh
-# Runs the jobs in the AI's vault and writes each answer as a Deck card.
-# A job is the note "Scheduled/<Card Name>.md": questions in plain words.
-# Its answer replaces "Projects/<Card Name>.md" in the same vault.
+# Runs the jobs and writes each result as a Deck card, "Projects/<Card Name>.md" in the AI's vault.
+# A job is one of these:
+#   a prompt: the note "Scheduled/<Card Name>.md" in the AI's vault, questions in plain words. Claude answers them.
+#   a script: the program "Scripts/<Card Name>.<any ending>" in the owner's vault. What it prints is the card.
+# A script is in the owner's vault because it runs as the owner: an AI session must not be able to write one.
+# A script wins over a prompt with the same name.
 #
 # The Deck app runs this script (`FrequentFinderDeck --jobs`): macOS gives the Dropbox folder to an app
 # the owner allowed, not to a background script. scripts/make-app.sh puts a copy in the app.
@@ -10,12 +13,17 @@
 #   <app>/Contents/MacOS/FrequentFinderDeck --jobs    run the jobs now
 #   scripts/deck-jobs.sh "Card Name"                  run one job now, from a terminal that may use Dropbox
 #
+# A script prints its card in the form the filter below lets through: "## " groups, plain lines, and
+# "- [words](https://address) words" items. Its first line can be "picture: word". It gets 120 seconds, and the
+# places of the two vaults in $FF_HUMAN_VAULT and $FF_CLAUDE_VAULT. When it fails or prints no group, the old card stays.
+#
 # Log: ~/Library/Logs/ff-deck-jobs.log
 set -u
 # The app gives the place of the AI's vault. Run by hand, the script reads the folder the owner chose, else Dropbox.
 folder=$(/usr/bin/plutil -extract vaults raw "${FF_DECK_CONFIG:-$HOME/.config/frequent-finder/deck.json}" 2>/dev/null)
 folder="${folder/#\~/$HOME}"
 vault="${FF_CLAUDE_VAULT:-${folder:-$HOME/Library/CloudStorage/Dropbox}/FF Claude}"
+human="${FF_HUMAN_VAULT:-${folder:-$HOME/Library/CloudStorage/Dropbox}/FF Human}"
 label=org.hyland-wood.ff-deck-jobs
 
 if [[ "${1:-}" == --install ]]; then
@@ -71,37 +79,60 @@ Rules:
 filter='$on ||= /^## /; next unless $on; s/!\[/[/g; s/\s+$//; my $t = qr/[^\[\]<>`]/;
 print "$_\n" if /^## $t+$/ || /^- $t*\[$t+\]\(https:\/\/[^\s()<>]+\)$t*$/ || (/^$t*$/ && !/:\/\//)'
 
-# macOS can refuse the Dropbox folder. Say so; an empty list of jobs would hide it.
-ls "$vault/Scheduled" > /dev/null || exit 1
-work=$(mktemp -d) && cd "$work" || exit 1
-failed=0
-for job in "$vault"/Scheduled/*.md(N); do
-    name="${job:t:r}"
-    [[ -z "${1:-}" || "$name" == "$1" ]] || continue
-    # caffeinate keeps the Mac awake for the run. The alarm ends a run that hangs, so the next morning's run can start.
-    answer=$(caffeinate -i perl -e 'alarm 1500; exec @ARGV' "$HOME/.local/bin/claude" -p "$rules"$'\n\nThe job:\n\n'"$(<"$job")" \
-        --tools "WebSearch,WebFetch" --allowedTools "WebSearch,WebFetch" --strict-mcp-config \
-        --setting-sources project --disable-slash-commands --no-session-persistence < /dev/null)
+# Writes one card. $1 is its name, $2 is what made it (prompt or script), $3 is the text.
+# The filter is for scripts too: a script is the owner's, but the text it prints can come from the web.
+write_card() {
+    local name="$1" kind="$2" answer="$3" word picture="" card left_out
     # A job can ask for a picture that fits its answer: the answer's "picture: word" line names the file
     # "Backgrounds/<Card Name>/word.jpg". The word has small letters and "-" only, so it cannot leave that folder.
     word=$(print -r -- "$answer" | perl -ne 'if (/^picture: ([a-z-]+)\s*$/) { print $1; exit }')
-    picture=""
     [[ -n "$word" && -f "$vault/Backgrounds/$name/$word.jpg" ]] && picture="picture: Backgrounds/$name/$word.jpg"$'\n'
     answer=$(print -r -- "$answer" | grep -v '^picture: ')
     card=$(print -r -- "$answer" | perl -ne "$filter")
     if [[ "$card" != *"## "* ]]; then
         # The old card stays.
-        print -u2 "$(date '+%F %T') $name: no card. The answer was: ${answer:0:300}"
-        failed=1
-        continue
+        print -u2 "$(date '+%F %T') $name: no card. The $kind gave: ${answer:0:300}"
+        return 1
     fi
     left_out=$(( $(print -r -- "$answer" | grep -c .) - $(print -r -- "$card" | grep -c .) ))
     (( left_out )) && print -u2 "$(date '+%F %T') $name: left out $left_out lines that were not in the card's form."
     # Written next to the card, then moved, so the Deck never reads half a card.
-    # ponytail: every job's card has two columns; read the properties from the job note when one needs another layout.
-    print -r -- "---"$'\n'"type: project"$'\n'"columns: 2"$'\n'"${picture}updated: $(date '+%A %H:%M')"$'\n'"---"$'\n'"$card" > "$vault/.deck-job.tmp" \
+    # ponytail: every job's card has two columns; read the properties from the job when one needs another layout.
+    print -r -- "---"$'\n'"type: $kind"$'\n'"columns: 2"$'\n'"${picture}updated: $(date '+%A %H:%M')"$'\n'"---"$'\n'"$card" > "$vault/.deck-job.tmp" \
         && mv "$vault/.deck-job.tmp" "$vault/Projects/$name.md" \
         && print "$(date '+%F %T') $name: wrote the card."
+}
+
+# macOS can refuse the Dropbox folder. Say so; an empty list of jobs would hide it.
+ls "$vault/Scheduled" > /dev/null || exit 1
+work=$(mktemp -d) && cd "$work" || exit 1
+failed=0
+# The scripts first: they are fast. Only a plain file that the owner made executable runs.
+for script in "$human"/Scripts/*(N.x); do
+    name="${script:t:r}"
+    [[ -z "${1:-}" || "$name" == "$1" ]] || continue
+    # launchd gives a short PATH; a script can need ff, pmt or a tool from Homebrew.
+    # "exec { program } list" runs the program itself. With one word, a plain exec gives it to a shell,
+    # and the space in a vault's name cuts the path in two.
+    if answer=$(FF_HUMAN_VAULT="$human" FF_CLAUDE_VAULT="$vault" PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
+        perl -e 'alarm 120; exec { $ARGV[0] } @ARGV; exit 127' "$script" < /dev/null); then
+        write_card "$name" script "$answer" || failed=1
+    else
+        print -u2 "$(date '+%F %T') $name: the script failed or took more than 120 seconds. The old card stays."
+        failed=1
+    fi
+done
+for job in "$vault"/Scheduled/*.md(N); do
+    name="${job:t:r}"
+    [[ -z "${1:-}" || "$name" == "$1" ]] || continue
+    # A script with this name made the card.
+    scripts=("$human"/Scripts/"$name".*(N.x))
+    (( $#scripts )) && continue
+    # caffeinate keeps the Mac awake for the run. The alarm ends a run that hangs, so the next morning's run can start.
+    answer=$(caffeinate -i perl -e 'alarm 1500; exec @ARGV' "$HOME/.local/bin/claude" -p "$rules"$'\n\nThe job:\n\n'"$(<"$job")" \
+        --tools "WebSearch,WebFetch" --allowedTools "WebSearch,WebFetch" --strict-mcp-config \
+        --setting-sources project --disable-slash-commands --no-session-persistence < /dev/null)
+    write_card "$name" prompt "$answer" || failed=1
 done
 rm -rf "$work"
 exit $failed

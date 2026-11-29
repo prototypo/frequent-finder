@@ -148,7 +148,18 @@ private struct Env {
     try write("## Mine\n", vaults.claude.path + "/Themes/Art.md")
     #expect(try deck("cards") == "Mine\tyours and Claude\tpaused\nNews\tClaude\tactive")
     #expect(try deck("cards", "--json").contains("\"from\" : \"Claude\""))
-    #expect(try deck("jobs") == "News")
+    #expect(try deck("jobs") == "News\tprompt")
+    // A script is a program in the owner's vault that may run. It wins over a prompt with its name.
+    let scripts = vaults.human.path + "/Scripts"
+    try FileManager.default.createDirectory(atPath: scripts, withIntermediateDirectories: true)
+    for (file, mode) in [("Rain.sh", 0o755), ("Notes.txt", 0o644)] {
+        try "x".write(toFile: scripts + "/" + file, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: scripts + "/" + file)
+    }
+    #expect(try deck("jobs") == "News\tprompt\nRain\tscript")
+    try "x".write(toFile: scripts + "/News.py", atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scripts + "/News.py")
+    #expect(try deck("jobs") == "News\tscript\nRain\tscript")
     // One card: the owner's groups, then the AI's, with what each item opens.
     try write("---\nstatus: paused\npath: ~/x\n---\n## Links\n- [Site](https://example.com) the public one\n- plain\nA line.\n", vaults.human.path + "/Projects/Mine.md")
     try write("## Notes\nFrom the AI.\n", vaults.claude.path + "/Projects/Mine.md")
