@@ -41,6 +41,8 @@ struct BoardCard: View {
     let columns: [BoardColumn]
     let art: CardArt
     @FocusState private var typing: Bool
+    /// The column a dragged task is over.
+    @State private var dropColumn: String?
 
     var body: some View {
         ZStack {
@@ -124,9 +126,12 @@ struct BoardCard: View {
                     LazyVStack(alignment: .leading, spacing: 8) {
                         if column.tasks.isEmpty { Text("No tasks").font(.system(size: 15)).opacity(0.5) }
                         ForEach(column.tasks) { task in
-                            TaskTile(task: task, isSelected: task.id == model.taskSelection)
-                                .id(task.id)
-                                .onTapGesture { model.taskSelection = task.id }
+                            // A drop on a task puts the dragged task next to it. A finished task takes no place in an order.
+                            TaskTile(task: task, isSelected: task.id == model.taskSelection, canDrag: !column.isDone) { id, below in
+                                model.dropTask(id, to: column.name, onto: column.isDone ? nil : task.id, below: below)
+                            }
+                            .id(task.id)
+                            .onTapGesture { model.taskSelection = task.id }
                         }
                         if column.total > column.tasks.count {
                             Text("The newest \(column.tasks.count) of \(column.total).").font(.system(size: 13)).opacity(0.5)
@@ -141,7 +146,12 @@ struct BoardCard: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(.white.opacity(0.08), in: .rect(cornerRadius: 14))
+        .background(.white.opacity(dropColumn == column.id ? 0.2 : 0.08), in: .rect(cornerRadius: 14))
+        // A drop on the empty part of a column puts the task last in it. The last column finishes it.
+        .dropDestination(for: String.self) { ids, _ in
+            guard let id = ids.first else { return false }
+            return model.dropTask(id, to: column.name, onto: nil, below: false)
+        } isTargeted: { dropColumn = $0 ? column.id : (dropColumn == column.id ? nil : dropColumn) }
     }
 }
 
@@ -149,8 +159,22 @@ struct BoardCard: View {
 struct TaskTile: View {
     let task: BoardTask
     let isSelected: Bool
+    /// A finished task cannot be dragged.
+    var canDrag = false
+    /// A dragged task's id dropped on this task; true when it landed on the lower half.
+    var drop: (String, Bool) -> Bool = { _, _ in false }
+    @State private var height: CGFloat = 0
+    @State private var isTarget = false
 
     var body: some View {
+        if canDrag {
+            tile.onDrag { NSItemProvider(object: task.id as NSString) }
+        } else {
+            tile
+        }
+    }
+
+    private var tile: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(task.title).font(.system(size: 16, weight: .medium)).lineLimit(3)
             // Words and marks, not colour, say what matters.
@@ -162,8 +186,13 @@ struct TaskTile: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.white.opacity(isSelected ? 0.26 : 0.1), in: .rect(cornerRadius: 8))
-        .overlay { if isSelected { RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.7), lineWidth: 1.5) } }
+        .overlay { if isSelected || isTarget { RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(isTarget ? 1 : 0.7), lineWidth: isTarget ? 2.5 : 1.5) } }
         .contentShape(.rect)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        .dropDestination(for: String.self) { ids, location in
+            guard let id = ids.first else { return false }
+            return drop(id, location.y > height / 2)
+        } isTargeted: { isTarget = $0 }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }

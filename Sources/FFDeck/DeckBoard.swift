@@ -1,6 +1,7 @@
 import FFCore
 import Foundation
 import PMTCore
+import SwiftUI
 
 /// One column of a Kanban board, ready to show.
 struct BoardColumn: Identifiable {
@@ -164,6 +165,23 @@ extension DeckModel {
                 if board.columns.count > 2 { try $0.moveCard(id, to: next) }
             }
         }
+    }
+
+    /// A dragged task dropped in a column, with the core's drop rule. Dropped on a task, it goes just before it
+    /// (after it when `below`) and takes its priority. Dropped on empty space, it goes last and keeps its priority.
+    /// The last column finishes it. A finished task cannot be dragged.
+    @discardableResult
+    func dropTask(_ id: String, to column: String, onto target: String?, below: Bool) -> Bool {
+        guard let board, board.columns.contains(where: { $0.tasks.contains { $0.id == id } }) else { return false }
+        var result: DropResult?
+        guard change({ result = try $0.dropCard(id, to: column, onto: target, below: below, today: today) }) else { return false }
+        taskSelection = id
+        if result?.priorityChanged == true {
+            // The drop can change the priority without a word on screen at the moment it happens; VoiceOver says it.
+            let label = boardsFile.locate(id)?.card.effectivePriority(today: today)?.label ?? "None"
+            AccessibilityNotification.Announcement("Priority changed to \(label)").post()
+        }
+        return true
     }
 
     /// Finishes the chosen task: moves it to the last column.
