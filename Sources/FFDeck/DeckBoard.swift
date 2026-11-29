@@ -69,6 +69,59 @@ extension DeckModel {
     func hideBoard() {
         showsBoard = false
         newTaskTitle = nil
+        taskDraft = nil
+        deletingTask = nil
+    }
+
+    /// Deletes the chosen task in two steps: the first call asks, the second call deletes. A deleted task cannot come back.
+    /// The choice then goes to the task that was next to it.
+    func deleteTask() {
+        guard let board, let id = taskSelection, boardsFile.locate(id) != nil else {
+            error = "Choose a task first: click it, or use the arrow keys."
+            return
+        }
+        error = nil
+        guard deletingTask == id else {
+            deletingTask = id
+            return
+        }
+        deletingTask = nil
+        let before = columns(of: board)
+        let column = before.first { $0.tasks.contains { $0.id == id } }
+        let place = column?.tasks.firstIndex { $0.id == id } ?? 0
+        guard change({ try $0.deleteCard(id) }) else { return }
+        let after = self.board.map { columns(of: $0) } ?? []
+        if let same = after.first(where: { $0.id == column?.id }), !same.tasks.isEmpty {
+            taskSelection = same.tasks[min(place, same.tasks.count - 1)].id
+        } else {
+            taskSelection = after.first { !$0.tasks.isEmpty }?.tasks.first?.id
+        }
+    }
+
+    /// Opens the editor for the chosen task. A finished task must come back to the board first.
+    func editTask() {
+        guard let id = taskSelection, let found = boardsFile.locate(id) else {
+            error = "Choose a task first: click it, or use the arrow keys."
+            return
+        }
+        guard found.column != nil else {
+            error = "A finished task cannot be changed. Bring it back with shift-left first."
+            return
+        }
+        error = nil
+        taskDraft = TaskDraft(id: id, title: found.card.title, notes: found.card.notes ?? "", due: found.card.due, priority: found.card.priority)
+    }
+
+    /// Saves the editor's task and closes the editor. On a failure the editor stays open and `error` says why.
+    @discardableResult
+    func saveTask(_ draft: TaskDraft) -> Bool {
+        let saved = change {
+            try $0.editCard(draft.id, title: draft.title, notes: draft.notes)
+            try $0.setDue(draft.id, draft.due)
+            try $0.setPriority(draft.id, draft.priority)
+        }
+        if saved { taskDraft = nil }
+        return saved
     }
 
     /// Moves the choice `dy` tasks down its column, or `dx` columns to the side. A column with no tasks is passed over.

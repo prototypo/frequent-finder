@@ -54,12 +54,39 @@ struct BoardCard: View {
                         self.column(column)
                     }
                 }
-                Text("↑ ↓ ← → choose     ⇧← ⇧→ move     D done     N new     ⏎ OpenPMTools     ⇧↑ card")
+                Text("↑ ↓ ← → choose     ⇧← ⇧→ move     ⏎ edit     D done     N new     ⌫ delete     O OpenPMTools     ⇧↑ card")
                     .font(.system(size: 14))
                     .opacity(0.6)
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .padding(36)
+            if let draft = model.taskDraft {
+                // The board is dim and takes no clicks while the editor is open.
+                Color.black.opacity(0.55).contentShape(.rect)
+                TaskEditor(draft: draft).id(draft.id)
+            }
+            if let id = model.deletingTask, let task = columns.flatMap(\.tasks).first(where: { $0.id == id }) {
+                Color.black.opacity(0.55).contentShape(.rect).onTapGesture { model.deletingTask = nil }
+                VStack(spacing: 12) {
+                    Text("Delete this task?").font(.system(size: 20, weight: .semibold))
+                    Text(task.title).font(.system(size: 16, weight: .medium)).multilineTextAlignment(.center).lineLimit(3)
+                    Text("A deleted task cannot come back.").opacity(0.7)
+                    HStack(spacing: 12) {
+                        Button("Keep", role: .cancel) { model.deletingTask = nil }
+                        Button("Delete", role: .destructive) { model.deleteTask() }
+                    }
+                    .padding(.top, 4)
+                    Text("⌫ again deletes     any other key keeps").font(.system(size: 13)).opacity(0.6)
+                }
+                .font(.system(size: 15))
+                .padding(22)
+                .frame(width: 420)
+                .background(Color(white: 0.12), in: .rect(cornerRadius: 14))
+                .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.25)) }
+                .shadow(color: .black.opacity(0.6), radius: 30, y: 12)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Delete this task?")
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Kanban board of \(name)")
@@ -77,7 +104,11 @@ struct BoardCard: View {
             .opacity(0.65)
             // A new task goes to the first column.
             if column.id == columns.first?.id, model.newTaskTitle != nil {
-                TextField("New task. Return adds it, esc stops.", text: Binding(get: { model.newTaskTitle ?? "" }, set: { model.newTaskTitle = $0 }))
+                TextField("New task. Return adds it, esc stops.", text: Binding(get: { model.newTaskTitle ?? "" }, set: {
+                    // Only while the field is open. A field that closes writes its text one more time,
+                    // and that write must not open the field again.
+                    if model.newTaskTitle != nil { model.newTaskTitle = $0 }
+                }))
                     .textFieldStyle(.plain)
                     .font(.system(size: 16, weight: .medium))
                     .padding(10)
