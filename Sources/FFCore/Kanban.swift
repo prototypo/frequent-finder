@@ -9,3 +9,21 @@ extension ProjectCard {
             ?? config.projects.first { VaultSetup.fileName(for: $0.name).caseInsensitiveCompare(name) == .orderedSame }?.id
     }
 }
+
+extension Config {
+    /// The project list as the Deck sees it. A project that has a card (a note with its `id`) gets the card's name.
+    /// A card with an `id` that the list does not know is a project too. A card with no `id` is not a project yet,
+    /// and a project with no card stays as it is.
+    public func withCards(_ cards: [ProjectCard]) -> Config {
+        var config = self
+        for card in cards {
+            guard let id = card.property("id").flatMap({ UUID(uuidString: $0) }) else { continue }
+            if let i = config.projects.firstIndex(where: { $0.id == id }) {
+                config.projects[i].name = card.name
+            } else {
+                config.projects.append(Project(id: id, name: card.name, path: card.property("path")))
+            }
+        }
+        return config
+    }
+}
