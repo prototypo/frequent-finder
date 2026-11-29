@@ -56,6 +56,10 @@ final class DeckModel {
     var columnPanel: ColumnPanel?
     /// The board asks before it deletes itself with all its tasks.
     var deletingBoard = false
+    /// The board that shows is the Big Board: the tasks of all projects, in one set of columns. See DeckBoard.swift.
+    var bigBoard = false
+    /// The project a new task on the Big Board goes to. The "new task" panel there lets the owner change it.
+    var newTaskProject: UUID?
     /// The local day, for the words of due days and for priorities that a due day raises.
     var today = Day.today()
     /// Today's events, for the first card. Nil when the app may not read the calendars. See `loadAgenda`.
@@ -137,7 +141,7 @@ final class DeckModel {
             self.pictures = pictures
             if themes != self.themes { self.themes = themes }
             if theme != self.theme { self.theme = theme }
-            if board == nil { hideBoard() }
+            if board == nil, !bigBoard { hideBoard() }
             if new != cards {
                 let name = card?.name
                 cards = new
