@@ -83,6 +83,8 @@ public enum CLI {
         // The notes first: when one cannot be written, the project list is not changed either.
         if let vaults, config != before { try mirror(from: before, to: config, vaults: vaults, mayWriteOwner: mayWriteOwner) }
         if config != before { try store.save(config, changedFrom: before) }
+        // The Deck keeps the terminal app in its own settings, so it has it when the old project list is gone.
+        if vaults != nil, config.terminal != before.terminal, Vaults.chosenFolder() != nil { try? Vaults.set("terminal", to: config.terminal.rawValue) }
         return output
     }
 
