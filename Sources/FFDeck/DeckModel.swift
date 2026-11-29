@@ -118,6 +118,13 @@ final class DeckModel {
             _ = try await Task.detached { try VaultSetup.run(vaults, config: ConfigStore().load()) }.value
             // The Kanban boards moved from OpenPMTools' folder to the AI's vault. The first start after that moves the file.
             _ = try await Task.detached { try BoardsStore.migrate() }.value
+            // Each of the owner's project notes gets an `id` line, one time, so its board stays with it through a rename.
+            // A project list or a boards file that cannot be read stops this: a wrong id would cut a card from its board.
+            _ = try await Task.detached {
+                let projects = try ConfigStore().load().projects, own = try BoardsStore().load().ownProjects
+                func same(_ project: String, _ note: String) -> Bool { VaultSetup.fileName(for: project).caseInsensitiveCompare(note) == .orderedSame }
+                return try vaults.addIDs { name in projects.first { same($0.name, name) }?.id ?? own.first { same($0.name, name) }?.id }
+            }.value
         } catch {
             self.error = "\(error)"
         }

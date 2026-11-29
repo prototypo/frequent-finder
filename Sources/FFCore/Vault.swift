@@ -65,6 +65,43 @@ public struct Vaults: Equatable, Sendable {
         return false
     }
 
+    /// `markdown` with an `id` line in its properties: after the `type` line, or first. An `id` line with no value
+    /// gets the value. A note with no properties gets them. No other part of the text changes.
+    public static func addingID(_ id: UUID, to markdown: String) -> String {
+        let newline = markdown.contains("\r\n") ? "\r\n" : "\n"
+        var lines = markdown.components(separatedBy: newline)
+        let line = "id: \(id.uuidString)"
+        if lines.first == "---", let end = lines.dropFirst().firstIndex(of: "---") {
+            if let empty = lines[1..<end].firstIndex(where: { $0.hasPrefix("id:") }) {
+                lines[empty] = line
+            } else {
+                lines.insert(line, at: (lines[1..<end].firstIndex { $0.hasPrefix("type:") }).map { $0 + 1 } ?? 1)
+            }
+        } else {
+            lines.insert(contentsOf: ["---", line, "---"], at: 0)
+        }
+        return lines.joined(separator: newline)
+    }
+
+    /// Gives each of the owner's project notes that has no `id` property one, and returns the names of those notes.
+    /// A card keeps its Kanban board through a rename by this id. `known` is the id the project has already, in the
+    /// old project list or with its board; a project with none gets a new id.
+    /// This is the one change the app makes to an owner's note. A note that cannot be read is left for the next start.
+    @discardableResult
+    public func addIDs(known: (String) -> UUID?) throws -> [String] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: human.appendingPathComponent("Projects"), includingPropertiesForKeys: nil)) ?? []
+        var changed: [String] = []
+        for file in files where file.pathExtension == "md" {
+            guard let text = try? String(contentsOf: file, encoding: .utf8), ProjectNote(markdown: text).properties["id"] == nil else { continue }
+            let name = file.deletingPathExtension().lastPathComponent
+            let new = Vaults.addingID(known(name) ?? UUID(), to: text)
+            guard ProjectNote(markdown: new).properties["id"] != nil else { continue }
+            try Data(new.utf8).write(to: file, options: .atomic)
+            changed.append(name)
+        }
+        return changed.sorted()
+    }
+
     /// One card per project name, the two vaults merged, without completed projects.
     /// Sorted by the `order` property, then by name. Reads files, so call off the main thread.
     public func loadCards() -> [ProjectCard] {
