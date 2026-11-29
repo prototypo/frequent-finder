@@ -71,7 +71,7 @@ struct RootView: View {
                         .zIndex(3)
                         .id("board \(model.index)")
                 } else if model.card?.human != nil {
-                    // A project with no board: a dim tab says that shift-down makes one.
+                    // A project with no board: a dim tab says that shift-down makes one, or that U brings a deleted one back.
                     NewBoardTab()
                         .frame(width: width * 0.5)
                         .offset(y: height * 0.37 + BoardTab.height / 2)

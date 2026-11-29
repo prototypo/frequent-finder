@@ -1,4 +1,5 @@
 import FFCore
+import PMTCore
 import SwiftUI
 
 /// The sign below a card that it has a Kanban board: the board's columns with their task counts.
@@ -42,9 +43,17 @@ struct NewBoardTab: View {
             model.startBoard()
         } label: {
             HStack(spacing: 18) {
-                Label("No Kanban board", systemImage: "rectangle.split.3x1")
-                Spacer(minLength: 0)
-                Text("⇧↓ make one").fixedSize()
+                // A board that was deleted can come back; the tab says so for as long as the trash keeps it.
+                if let deleted = model.deletedBoard(of: model.card) {
+                    Label("Deleted Kanban board", systemImage: "rectangle.split.3x1")
+                    Text("deleted \(deleted.deleted.formatted(.dateTime.day().month(.abbreviated)))")
+                    Spacer(minLength: 0)
+                    Text("U bring it back     ⇧↓ make a new one").fixedSize()
+                } else {
+                    Label("No Kanban board", systemImage: "rectangle.split.3x1")
+                    Spacer(minLength: 0)
+                    Text("⇧↓ make one").fixedSize()
+                }
             }
             .font(.system(size: 15))
             .opacity(0.55)
@@ -123,8 +132,8 @@ struct BoardCard: View {
                     }
                     if columns.isEmpty { Text("No project has a board yet.").font(.title2).opacity(0.8).frame(maxWidth: .infinity, maxHeight: .infinity) }
                 }
-                Text(isBig ? "↑ ↓ ← → choose     ⇧← ⇧→ move     ⏎ edit     D done     N new     ⌫ delete     / search     B or esc back"
-                     : "↑ ↓ ← → choose     ⇧← ⇧→ move     ⏎ edit     D done     N new     ⌫ delete     C column     / search     B big board     ⇧⌫ delete board     ⇧↑ card")
+                Text(isBig ? "↑ ↓ ← → choose     ⇧← ⇧→ move     ⏎ edit     D done     N new     ⌫ delete     U undelete     / search     B or esc back"
+                     : "↑ ↓ ← → choose     ⇧← ⇧→ move     ⏎ edit     D done     N new     ⌫ delete     U undelete     C column     / search     B big board     ⇧⌫ delete board     ⇧↑ card")
                     .font(.system(size: 14))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -141,6 +150,51 @@ struct BoardCard: View {
 
     /// The panels that open on top of the board: the task editor, the column panel, and the two "delete?" questions.
     @ViewBuilder private var panels: some View {
+            if let choice = model.undeleteChoice {
+                let deleted = model.deletedTasks, name = model.projectName
+                Color.black.opacity(0.55).contentShape(.rect).onTapGesture { model.undeleteChoice = nil }
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Deleted tasks").font(.system(size: 20, weight: .semibold))
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 6) {
+                                ForEach(Array(deleted.enumerated()), id: \.element.card.id) { i, task in
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(task.card.title).font(.system(size: 16, weight: .medium)).lineLimit(2)
+                                        Text([isBig ? name(task.project) : nil, task.column ?? "Done",
+                                              "deleted \(task.deleted.formatted(.dateTime.day().month(.abbreviated)))"].compactMap { $0 }.joined(separator: "  ·  "))
+                                            .font(.system(size: 12, weight: .semibold)).opacity(0.8)
+                                    }
+                                    .padding(10)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(.white.opacity(i == choice ? 0.24 : 0.08), in: .rect(cornerRadius: 8))
+                                    .overlay { if i == choice { RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.7), lineWidth: 1.5) } }
+                                    .contentShape(.rect)
+                                    .onTapGesture { model.undeleteChoice = i }
+                                    .id(task.card.id)
+                                    .accessibilityElement(children: .combine)
+                                    .accessibilityAddTraits(i == choice ? .isSelected : [])
+                                }
+                            }
+                        }
+                        .onChange(of: choice) { _, i in
+                            if deleted.indices.contains(i) { withAnimation(glide) { proxy.scrollTo(deleted[i].card.id) } }
+                        }
+                    }
+                    // As tall as its tasks need, up to a limit; then it scrolls.
+                    .frame(height: min(CGFloat(deleted.count) * 64, 420))
+                    if let error = model.error { Text(error).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+                    Text("↑ ↓ choose     ⏎ bring it back     any other key closes     They stay \(Trash.days) days.").font(.system(size: 13)).opacity(0.6)
+                }
+                .font(.system(size: 15))
+                .padding(22)
+                .frame(width: 560)
+                .background(Color(white: 0.12), in: .rect(cornerRadius: 14))
+                .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.25)) }
+                .shadow(color: .black.opacity(0.6), radius: 30, y: 12)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Deleted tasks")
+            }
             if isBig, model.newTaskTitle != nil, let project = model.newTaskProject {
                 let projects = model.boardProjects
                 Color.black.opacity(0.55).contentShape(.rect).onTapGesture { model.newTaskTitle = nil }
@@ -192,7 +246,7 @@ struct BoardCard: View {
                     Text("Delete the whole board?").font(.system(size: 20, weight: .semibold))
                     Text(name).font(.system(size: 16, weight: .medium)).multilineTextAlignment(.center).lineLimit(2)
                     Text("It has \(open) open \(open == 1 ? "task" : "tasks") and \(done) finished \(done == 1 ? "task" : "tasks"). All of them go.")
-                    Text("A deleted board cannot come back.").opacity(0.7)
+                    Text("For \(Trash.days) days, U on the project's card brings the board back.").opacity(0.7)
                     HStack(spacing: 12) {
                         Button("Keep", role: .cancel) { model.deletingBoard = false }
                         Button("Delete the board", role: .destructive) { model.deleteBoard() }
@@ -214,7 +268,7 @@ struct BoardCard: View {
                 VStack(spacing: 12) {
                     Text("Delete this task?").font(.system(size: 20, weight: .semibold))
                     Text(task.title).font(.system(size: 16, weight: .medium)).multilineTextAlignment(.center).lineLimit(3)
-                    Text("A deleted task cannot come back.").opacity(0.7)
+                    Text("For \(Trash.days) days, U on the board brings it back.").opacity(0.7)
                     HStack(spacing: 12) {
                         Button("Keep", role: .cancel) { model.deletingTask = nil }
                         Button("Delete", role: .destructive) { model.deleteTask() }

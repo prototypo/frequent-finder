@@ -196,10 +196,11 @@ extension DeckModel {
         deletingTask = nil
         columnPanel = nil
         deletingBoard = false
+        undeleteChoice = nil
     }
 
     /// Deletes the middle card's whole board, with its open and finished tasks, in two steps: the first call asks,
-    /// the second deletes. A deleted board cannot come back. The card then has no board, and can get a new one.
+    /// the second deletes. The board goes to the trash and can come back. The card then has no board.
     func deleteBoard() {
         guard let board, !bigBoard else { return }
         error = nil
@@ -208,10 +209,10 @@ extension DeckModel {
             return
         }
         deletingBoard = false
-        if change({ try $0.deleteBoard(project: board.project, force: true) }) { hideBoard() }
+        if apply({ store, ff in try store.trashBoard(project: board.project, force: true, ff: ff) }) { hideBoard() }
     }
 
-    /// Deletes the chosen task in two steps: the first call asks, the second call deletes. A deleted task cannot come back.
+    /// Deletes the chosen task in two steps: the first call asks, the second call deletes. The task goes to the trash.
     /// The choice then goes to the task that was next to it.
     func deleteTask() {
         guard let id = taskSelection, boardsFile.locate(id) != nil else {
@@ -227,7 +228,7 @@ extension DeckModel {
         let before = shownColumns
         let column = before.first { $0.tasks.contains { $0.id == id } }
         let place = column?.tasks.firstIndex { $0.id == id } ?? 0
-        guard change({ try $0.deleteCard(id) }) else { return }
+        guard apply({ store, ff in try store.trashCard(id, ff: ff) }) else { return }
         let after = shownColumns
         if let same = after.first(where: { $0.id == column?.id }) {
             // The column stays the chosen one, also when its last task is gone.
@@ -417,15 +418,72 @@ extension DeckModel {
     /// A boards file that cannot be read is never written.
     @discardableResult
     func change(_ edit: (inout BoardsFile) throws -> Void) -> Bool {
+        apply { store, ff in try store.update(ff: ff, edit) }
+    }
+
+    /// Runs one of the store's changes, takes its result as the boards, and reads the trash again.
+    @discardableResult
+    private func apply(_ work: (BoardsStore, FFCore.Config) throws -> BoardsFile) -> Bool {
         do {
             // A project list that cannot be read counts as empty. The store only uses it to drop
             // own projects that are now in that list, so an empty one drops nothing.
-            boardsFile = try BoardsStore().update(ff: Catalog.loadFrequentFinder().config, edit)
+            boardsFile = try work(BoardsStore(), Catalog.loadFrequentFinder().config)
             error = nil
+            loadTrash()
             return true
         } catch {
             self.error = "\(error)"
             return false
         }
+    }
+
+    // MARK: Undelete
+
+    /// A trash that cannot be read is shown as empty; a delete then says why it cannot run.
+    func loadTrash() {
+        let read = (try? BoardsStore().trash.load()) ?? Trash()
+        if read != trash { trash = read }
+    }
+
+    /// The deleted tasks that can come back to the board that shows: all of them on the Big Board.
+    var deletedTasks: [Trash.Task] {
+        bigBoard ? trash.tasks.filter { boardsFile.board(for: $0.project) != nil } : trash.tasks.filter { $0.project == board?.project }
+    }
+
+    /// The deleted board of a card that has no board now.
+    func deletedBoard(of card: ProjectCard?) -> Trash.DeletedBoard? {
+        guard let project = card.flatMap({ projectIDs[$0.name] }), boardsFile.board(for: project) == nil else { return nil }
+        return trash.boards.first { $0.board.project == project }
+    }
+
+    /// Opens the board's "deleted tasks" panel.
+    func openUndelete() {
+        guard !deletedTasks.isEmpty else {
+            error = "No task was deleted here in the last \(Trash.days) days."
+            return
+        }
+        error = nil
+        undeleteChoice = 0
+    }
+
+    func chooseDeleted(_ by: Int) {
+        guard let choice = undeleteChoice else { return }
+        undeleteChoice = min(max(choice + by, 0), max(deletedTasks.count - 1, 0))
+    }
+
+    /// Brings the chosen deleted task back to its board, and chooses it there.
+    func undeleteTask() {
+        let tasks = deletedTasks
+        guard let choice = undeleteChoice, tasks.indices.contains(choice) else { return }
+        let id = tasks[choice].card.id
+        guard apply({ store, ff in try store.undeleteCard(id, ff: ff) }) else { return }
+        taskSelection = id
+        undeleteChoice = deletedTasks.isEmpty ? nil : min(choice, deletedTasks.count - 1)
+    }
+
+    /// Brings the middle card's deleted board back, with all its tasks, and shows it.
+    func undeleteBoard() {
+        guard let deleted = deletedBoard(of: card) else { return }
+        if apply({ store, ff in try store.undeleteBoard(project: deleted.board.project, ff: ff) }) { showBoard() }
     }
 }

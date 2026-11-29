@@ -167,6 +167,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         // A key that is held down repeats. A repeat must never delete or finish: the second "press" would say yes.
         if model.showsBoard, event.isARepeat, [kVK_Delete, kVK_ForwardDelete, kVK_ANSI_D].contains(Int(event.keyCode)) { return true }
+        if model.showsBoard, model.undeleteChoice != nil {
+            // The "deleted tasks" panel: the arrows choose, Return brings the task back. Every other key closes.
+            switch Int(event.keyCode) {
+            case kVK_DownArrow: model.chooseDeleted(1)
+            case kVK_UpArrow: model.chooseDeleted(-1)
+            case kVK_Return, kVK_ANSI_KeypadEnter: model.undeleteTask()
+            default: model.undeleteChoice = nil
+            }
+            return true
+        }
         if model.showsBoard, model.deletingBoard {
             // The board asks "delete the whole board?": shift-delete again says yes. Every other key says no.
             if shift, [kVK_Delete, kVK_ForwardDelete].contains(Int(event.keyCode)) { model.deleteBoard() } else { model.deletingBoard = false }
@@ -189,6 +199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             // B shows the Big Board, and on the Big Board it goes back.
             case kVK_ANSI_B: model.bigBoard ? model.hideBoard() : model.showBigBoard()
             case kVK_ANSI_C: model.openColumnPanel()
+            case kVK_ANSI_U: model.openUndelete()
             case kVK_Delete, kVK_ForwardDelete: shift ? model.deleteBoard() : model.deleteTask()
             case kVK_ANSI_Slash, kVK_ANSI_F: model.openSearch()
             case kVK_Return, kVK_ANSI_KeypadEnter, kVK_ANSI_E: model.editTask()
@@ -209,6 +220,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case kVK_ANSI_E: model.edit(model.card)
         case kVK_ANSI_T: model.nextTheme()
         case kVK_ANSI_B: model.showBigBoard()
+        // A project whose board was deleted gets it back.
+        case kVK_ANSI_U: model.undeleteBoard()
         case kVK_ANSI_Slash, kVK_ANSI_F: model.openSearch()
         default: return false
         }
