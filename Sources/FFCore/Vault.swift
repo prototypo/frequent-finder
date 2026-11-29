@@ -162,8 +162,11 @@ public struct Vaults: Equatable, Sendable {
     /// (a path in the note's vault, or an address), else the current theme's picture.
     /// At night a picture file gives way to the file next to it with `-night` in its name
     /// (`rain.jpg` to `rain-night.jpg`), when there is one. Reads files, so call off the main thread.
+    /// A theme with the property `pictures: none` gives no card a picture: each card shows its drawn art.
+    /// A card with a picture of its own keeps it, as in every theme.
     public func pictures(for cards: [ProjectCard], at date: Date = .now) -> [String: URL] {
-        var pictures = themePictures()
+        let none = currentTheme().flatMap { note("Themes/\($0).md") }?.properties["pictures"] == "none"
+        var pictures = none ? [:] : themePictures()
         for card in cards {
             let own = card.human?.properties["picture"].flatMap { Vaults.pictureURL($0, in: human) }
                 ?? card.claude?.properties["picture"].flatMap { Vaults.pictureURL($0, in: claude) }
