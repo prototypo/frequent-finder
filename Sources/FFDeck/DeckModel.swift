@@ -128,6 +128,10 @@ final class DeckModel {
         } catch {
             self.error = "\(error)"
         }
+        // The terminal app of the old project list becomes the Deck's own setting, one time.
+        if Vaults.setting("terminal") == nil, Vaults.chosenFolder() != nil, let app = (try? ConfigStore().load())?.terminal {
+            try? Vaults.set("terminal", to: app.rawValue)
+        }
         reload()
     }
 
@@ -217,7 +221,7 @@ final class DeckModel {
         let fromClaude = groups(of: card).first { $0.lines.contains { $0.row == row } }?.fromClaude ?? false
         open {
             switch resource.kind {
-            case .repo: try Launcher.openTerminal(at: resource.location, app: (try? ConfigStore().load())?.terminal ?? .terminal)
+            case .repo: try Launcher.openTerminal(at: resource.location, app: Vaults.terminal(config: try? ConfigStore().load()))
             case .note: try Launcher.open(Vaults.obsidianURL(vault: vault(fromClaude), file: resource.location))
             default: try Launcher.open(resource.location)
             }

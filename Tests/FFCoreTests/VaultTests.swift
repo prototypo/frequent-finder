@@ -240,6 +240,16 @@ private func tempVaults() throws -> Vaults {
     #expect(Vaults.resolve(environment: [:], settings: settings).claude.path == home.path + "/My Files/Deck/FF Claude")
     #expect(!Vaults.needsFolder(environment: [:], settings: settings, firstFolder: old))
 
+    // The file keeps its other values: the terminal app stays when the folder changes, and the other way round.
+    try Vaults.set("terminal", to: "iterm", settings: settings)
+    try Vaults.choose(home.appendingPathComponent("My Files/Deck"), settings: settings)
+    #expect(Vaults.terminal(settings: settings, config: nil) == .iterm)
+    #expect(Vaults.chosenFolder(settings: settings)?.path == home.path + "/My Files/Deck")
+    // With no value of its own, the Deck uses the terminal of the old project list, else Terminal.
+    try Vaults.set("terminal", to: nil, settings: settings)
+    #expect(Vaults.terminal(settings: settings, config: Config(terminal: .iterm)) == .iterm)
+    #expect(Vaults.terminal(settings: settings, config: nil) == .terminal)
+
     // The test variables win over the choice.
     let test = Vaults.resolve(environment: ["FF_HUMAN_VAULT": "/tmp/h", "FF_CLAUDE_VAULT": "~/c"], settings: settings)
     #expect(test.human.path == "/tmp/h" && test.claude.path == home.path + "/c")

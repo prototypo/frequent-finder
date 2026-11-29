@@ -30,18 +30,36 @@ public struct Vaults: Equatable, Sendable {
         return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/frequent-finder/deck.json")
     }
 
+    /// One value of the Deck's settings file. Nil when it is not there, or the file cannot be read.
+    public static func setting(_ key: String, settings: URL = settingsURL) -> String? {
+        guard let data = try? Data(contentsOf: settings), let file = try? JSONDecoder().decode([String: String].self, from: data),
+              let value = file[key], !value.isEmpty else { return nil }
+        return value
+    }
+
+    /// Keeps one value in the Deck's settings file, or takes it out with nil. The file's other values stay.
+    public static func set(_ key: String, to value: String?, settings: URL = settingsURL) throws {
+        var file = (try? Data(contentsOf: settings)).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
+        file[key] = value
+        try FileManager.default.createDirectory(at: settings.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        try encoder.encode(file).write(to: settings, options: .atomic)
+    }
+
     /// The folder the owner chose for the two vaults. Nil when they did not choose yet, or the file cannot be read.
     public static func chosenFolder(settings: URL = settingsURL) -> URL? {
-        guard let data = try? Data(contentsOf: settings), let file = try? JSONDecoder().decode([String: String].self, from: data),
-              let path = file["vaults"], !path.isEmpty else { return nil }
-        return URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+        setting("vaults", settings: settings).map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
     }
 
     /// Keeps `folder` as the place of the two vaults. A path in the home folder is kept with `~`.
     public static func choose(_ folder: URL, settings: URL = settingsURL) throws {
-        try FileManager.default.createDirectory(at: settings.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let data = try JSONEncoder().encode(["vaults": VaultSetup.tilde(folder.standardizedFileURL.path)])
-        try data.write(to: settings, options: .atomic)
+        try set("vaults", to: VaultSetup.tilde(folder.standardizedFileURL.path), settings: settings)
+    }
+
+    /// The terminal app for "open in a terminal": the Deck's own setting, else the one of the old project list.
+    public static func terminal(settings: URL = settingsURL, config: Config?) -> TerminalApp {
+        setting("terminal", settings: settings).flatMap(TerminalApp.init(rawValue:)) ?? config?.terminal ?? .terminal
     }
 
     /// Where the vaults are: `$FF_HUMAN_VAULT` and `$FF_CLAUDE_VAULT` if set (for tests), else in the folder the
