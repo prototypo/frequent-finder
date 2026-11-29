@@ -72,7 +72,8 @@ final class DeckModel {
     /// The id of a heading the middle card must scroll to; the card sets it back to nil.
     var anchor: String?
     @ObservationIgnored var hide: () -> Void = {}
-    @ObservationIgnored let vaults = Vaults.standard
+    /// Set again at the start, after the owner chose the folder for the vaults.
+    @ObservationIgnored var vaults = Vaults.standard
     @ObservationIgnored private var artStamps: [String: String] = [:]
     /// The picture file of each card, by card name in lower case. See `Vaults.pictures(for:)`.
     @ObservationIgnored private var pictures: [String: URL] = [:]

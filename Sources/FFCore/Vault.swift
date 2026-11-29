@@ -11,13 +11,58 @@ public struct Vaults: Equatable, Sendable {
         self.claude = claude
     }
 
-    /// `$FF_HUMAN_VAULT` and `$FF_CLAUDE_VAULT` if set, else `FF Human` and `FF Claude` in Dropbox.
-    public static var standard: Vaults {
-        func url(_ variable: String, _ name: String) -> URL {
-            let path = ProcessInfo.processInfo.environment[variable] ?? "~/Library/CloudStorage/Dropbox/\(name)"
+    /// The two vaults in a folder: `FF Human` and `FF Claude`.
+    public init(in folder: URL) {
+        self.init(human: folder.appendingPathComponent("FF Human"), claude: folder.appendingPathComponent("FF Claude"))
+    }
+
+    /// The folder the vaults were in before the app asked: Dropbox. A Mac that has them there keeps them there.
+    public static var firstFolder: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/CloudStorage/Dropbox")
+    }
+
+    /// The file that keeps where the vaults are on this Mac: `$FF_DECK_CONFIG` if set, else
+    /// `~/.config/frequent-finder/deck.json`. It is not synced: another Mac can have another folder.
+    public static var settingsURL: URL {
+        if let path = ProcessInfo.processInfo.environment["FF_DECK_CONFIG"], !path.isEmpty {
             return URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
         }
-        return Vaults(human: url("FF_HUMAN_VAULT", "FF Human"), claude: url("FF_CLAUDE_VAULT", "FF Claude"))
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/frequent-finder/deck.json")
+    }
+
+    /// The folder the owner chose for the two vaults. Nil when they did not choose yet, or the file cannot be read.
+    public static func chosenFolder(settings: URL = settingsURL) -> URL? {
+        guard let data = try? Data(contentsOf: settings), let file = try? JSONDecoder().decode([String: String].self, from: data),
+              let path = file["vaults"], !path.isEmpty else { return nil }
+        return URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+    }
+
+    /// Keeps `folder` as the place of the two vaults. A path in the home folder is kept with `~`.
+    public static func choose(_ folder: URL, settings: URL = settingsURL) throws {
+        try FileManager.default.createDirectory(at: settings.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let data = try JSONEncoder().encode(["vaults": VaultSetup.tilde(folder.standardizedFileURL.path)])
+        try data.write(to: settings, options: .atomic)
+    }
+
+    /// Where the vaults are: `$FF_HUMAN_VAULT` and `$FF_CLAUDE_VAULT` if set (for tests), else in the folder the
+    /// owner chose, else in Dropbox.
+    public static func resolve(environment: [String: String], settings: URL) -> Vaults {
+        let folder = Vaults(in: chosenFolder(settings: settings) ?? firstFolder)
+        func url(_ variable: String, _ standard: URL) -> URL {
+            environment[variable].map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) } ?? standard
+        }
+        return Vaults(human: url("FF_HUMAN_VAULT", folder.human), claude: url("FF_CLAUDE_VAULT", folder.claude))
+    }
+
+    public static var standard: Vaults { resolve(environment: ProcessInfo.processInfo.environment, settings: settingsURL) }
+
+    /// True when the app must ask the owner for a folder: nothing says where the vaults are, and they are not
+    /// in Dropbox from before. When they are there, that folder is kept as the choice.
+    public static func needsFolder(environment: [String: String], settings: URL, firstFolder: URL = firstFolder) -> Bool {
+        if environment["FF_HUMAN_VAULT"] != nil || environment["FF_CLAUDE_VAULT"] != nil || chosenFolder(settings: settings) != nil { return false }
+        guard FileManager.default.fileExists(atPath: Vaults(in: firstFolder).human.path) else { return true }
+        try? choose(firstFolder, settings: settings)
+        return false
     }
 
     /// One card per project name, the two vaults merged, without completed projects.
