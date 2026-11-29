@@ -33,12 +33,17 @@ final class DeckModel {
     /// Today's events, for the first card. Nil when the app may not read the calendars. See `loadAgenda`.
     var agenda: [AgendaItem]?
     @ObservationIgnored let calendars = EKEventStore()
+    /// The names of all themes, and the current one. A theme gives each card its picture; see `Vaults.themePictures`.
+    private(set) var themes: [String] = []
+    private(set) var theme: String?
     var error: String?
     /// The id of a heading the middle card must scroll to; the card sets it back to nil.
     var anchor: String?
     @ObservationIgnored var hide: () -> Void = {}
     @ObservationIgnored let vaults = Vaults.standard
     @ObservationIgnored private var artStamps: [String: String] = [:]
+    /// The picture file of each card, by card name in lower case. See `Vaults.pictures(for:)`.
+    @ObservationIgnored private var pictures: [String: URL] = [:]
 
     var count: Int { cards.count + 1 }
     var card: ProjectCard? { cards.indices.contains(index - 1) ? cards[index - 1] : nil }
@@ -85,11 +90,15 @@ final class DeckModel {
         Task { await loadAgenda() }
         let vaults = vaults
         Task {
-            let (new, links) = await Task.detached {
+            let (new, links, pictures, themes, theme) = await Task.detached {
                 let cards = vaults.loadCards()
                 // A broken or missing project list only means no card finds its board by name.
-                return (cards, Kanban.links(for: cards, config: (try? ConfigStore().load()) ?? Config(), boards: Kanban.boardProjects()))
+                return (cards, Kanban.links(for: cards, config: (try? ConfigStore().load()) ?? Config(), boards: Kanban.boardProjects()),
+                        vaults.pictures(for: cards), vaults.themeNames(), vaults.currentTheme())
             }.value
+            self.pictures = pictures
+            if themes != self.themes { self.themes = themes }
+            if theme != self.theme { self.theme = theme }
             if new != cards || links != boards {
                 let name = card?.name
                 cards = new
@@ -104,6 +113,24 @@ final class DeckModel {
             loadArt()
             refreshGit()
         }
+    }
+
+    /// Makes `name` the current theme, for every card. Writes `Settings.md` in the AI's vault.
+    func setTheme(_ name: String) {
+        guard name != theme, themes.contains(name) else { return }
+        do {
+            try vaults.setTheme(name)
+            theme = name
+            reload()
+        } catch {
+            self.error = "\(error)"
+        }
+    }
+
+    /// The theme after the current one, round the list.
+    func nextTheme() {
+        guard !themes.isEmpty else { return }
+        setTheme(themes[((themes.firstIndex(of: theme ?? "") ?? -1) + 1) % themes.count])
     }
 
     /// Moves round the ring.
@@ -179,7 +206,7 @@ final class DeckModel {
     /// Decodes a card's picture again only when the file is new or changed.
     private func loadArt() {
         for card in cards {
-            let url = vaults.background(for: card.name)
+            let url = pictures[card.name.lowercased()]
             let changed = url.flatMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
             let stamp = url.map { "\($0.path) \(changed ?? .distantPast)" } ?? ""
             guard artStamps[card.name] != stamp else { continue }

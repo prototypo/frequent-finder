@@ -93,6 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case kVK_Return, kVK_ANSI_KeypadEnter: model.activate()
         case kVK_Escape: hide()
         case kVK_ANSI_E: model.edit(model.card)
+        case kVK_ANSI_T: model.nextTheme()
         default: return false
         }
         return true

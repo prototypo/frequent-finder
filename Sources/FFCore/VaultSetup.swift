@@ -47,7 +47,7 @@ public enum VaultSetup {
                     imported.append(name)
                 }
             }
-            for folder in isHuman ? ["Projects"] : ["Projects", "Backgrounds", "Scheduled"] {
+            for folder in isHuman ? ["Projects"] : ["Projects", "Backgrounds", "Themes", "Scheduled"] {
                 try fm.createDirectory(at: vault.appendingPathComponent(folder), withIntermediateDirectories: true)
             }
             for (path, text) in files {
@@ -104,6 +104,8 @@ public enum VaultSetup {
           - `order`: a number. Cards sort by it, then by name.
           - `icon`: an SF Symbol name for the card art.
           - `path`: the project folder.
+          - `picture`: this card's own picture, a path in the vault or a web address. It wins over the theme.
+            From 18:00 to 06:00 the card shows the file next to it with `-night` in its name, when there is one.
           - `columns`: `2` shows the groups as panels in two columns.
           - `updated`: when a job wrote the card. The card shows it above its title.
           - `id`: the project's id in the old project list. The card finds its Kanban board in OpenPMTools by it.
@@ -156,10 +158,15 @@ public enum VaultSetup {
         - `Projects/<Project Name>.md`: your additions to a project. Use exactly the file name of the owner's
           note in `\(human)/Projects/`. The card shows your groups with the label "From Claude".
           A name with no owner's note makes a new card. Do not repeat items the owner's note already has.
-        - `Backgrounds/<Project Name>.png` (or `.jpg`, `.jpeg`, `.heic`, `.webp`): the picture for that card.
-          Use only pictures the owner may use, and list each one in `Backgrounds/CREDITS.md`.
+        - `Settings.md`: the `theme` property names the current theme. Example: `theme: Paintings`.
+        - `Themes/<Theme Name>.md`: the pictures of one theme. Each `## Card Name` group has a picture line,
+          `![what it is](Backgrounds/<Theme Name>/file.jpg)`, then a line with its maker, licence and source.
+          A card with no group in the current theme has drawn art.
+        - `Backgrounds/<Theme Name>/`: the picture files (`.jpg`, `.png`, `.heic`, `.webp`). Use only pictures
+          the owner may use.
         - `Scheduled/<Card Name>.md`: a job. The note is questions in plain words. `scripts/deck-jobs.sh` runs
           every job each morning and replaces `Projects/<Card Name>.md` with the answer, so do not edit that card.
+          A job can ask for a first line `picture: word`. The card then gets `Backgrounds/<Card Name>/word.jpg`.
 
         \(format)
 
