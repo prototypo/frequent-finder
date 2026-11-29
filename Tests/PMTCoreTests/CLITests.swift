@@ -67,6 +67,26 @@ struct CLITests {
         #expect(try pmt("board", "Breakthrough").contains("To Do\n  \(id)"))
     }
 
+    @Test func cliFindsProjectsByTheirCards() throws {
+        // The old list has "Old name". Its note has a new name. A second note has an id the list does not know.
+        let old = FFCore.Project(name: "Old name", path: nil), fresh = UUID()
+        try ffStore.save(FFCore.Config(projects: [old, FFCore.Project(name: "No card", path: nil)]))
+        let cards = [
+            ProjectCard(name: "New name", human: ProjectNote(markdown: "---\nid: \(old.id.uuidString)\n---\n")),
+            ProjectCard(name: "Only a note", human: ProjectNote(markdown: "---\nid: \(fresh.uuidString)\n---\n")),
+            ProjectCard(name: "No id"),
+        ]
+        func run(_ args: String...) throws -> String { try PMTCLI.run(args, store: store, ffStore: ffStore, cards: cards) }
+        #expect(try run("projects") == "New name\tcard\tno board\nNo card\tFrequentFinder\tno board\nOnly a note\tcard\tno board")
+        // A board is made and found by the card's name. The old name is gone; a card with no id is not a project.
+        _ = try run("board", "create", "New name", "To Do", "Done")
+        _ = try run("board", "create", "Only a note", "To Do", "Done")
+        #expect(try store.load().boards.map(\.project) == [old.id, fresh])
+        #expect(throws: PMTError.noSuchProject("Old name")) { try run("board", "Old name") }
+        #expect(throws: PMTError.noSuchProject("No id")) { try run("board", "No id") }
+        #expect(try run("projects").contains("Only a note\tcard\tboard"))
+    }
+
     @Test func cliSeesFrequentFinderProjects() throws {
         try ffStore.save(Config(projects: [Project(name: "openpmtools", path: nil)]))
         #expect(try pmt("projects") == "openpmtools\tFrequentFinder\tno board")
@@ -80,7 +100,7 @@ struct CLITests {
         do { _ = try pmt("board", "Book"); Issue.record("expected ambiguity") }
         catch {
             let m = "\(error)"
-            #expect(m.contains("pmt project rename Book <new>") && m.contains("ff rename Book <new>"))
+            #expect(m.contains("pmt project rename Book <new>") && m.contains("its note in the vault"))
         }
         try pmt("project", "rename", "Book", "Novel")
         #expect(throws: PMTError.noBoard) { try pmt("board", "Novel") }

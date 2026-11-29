@@ -33,7 +33,10 @@ public enum PMTCLI {
     Data file: Kanban/boards.json in the FF Claude vault (override with PMT_CONFIG)
     """
 
-    public static func run(_ argv: [String], store: BoardsStore, ffStore: ConfigStore, now: Date = Date()) throws -> String {
+    /// `cards` are the Deck's cards: a project is found by its card's name, and a card with an id is a project
+    /// also when the old project list does not have it.
+    public static func run(_ argv: [String], store: BoardsStore, ffStore: ConfigStore, cards: [ProjectCard] = [],
+                           now: Date = Date()) throws -> String {
         var args = argv
         let json = takeFlag("--json", from: &args)
         let force = takeFlag("--force", from: &args)
@@ -62,7 +65,10 @@ public enum PMTCLI {
         if ["help", "--help", "-h"].contains(command) { return usage }
         if args.contains(where: { $0.hasPrefix("--") }) { throw PMTError.usage(usage) }
         let a = Array(args.dropFirst())
-        let ff = Catalog.loadFrequentFinder(ffStore).config
+        let ff = Catalog.loadFrequentFinder(ffStore).config.withCards(cards)
+        let withCard = Set(cards.compactMap { $0.property("id").flatMap { UUID(uuidString: $0) } })
+        /// Where a project is from: a card of the Deck, only the old project list, or only the boards file.
+        func source(_ p: ProjectEntry) -> String { p.ff == nil ? "own" : withCard.contains(p.id) ? "card" : "FrequentFinder" }
 
         func catalog(_ f: BoardsFile) -> Catalog { Catalog(ff: ff, file: f) }
         func need(_ n: Int) throws { if a.count != n { throw PMTError.usage(usage) } }
@@ -87,12 +93,12 @@ public enum PMTCLI {
             let all = (c.ffProjects.map { ($0, f.board(for: $0.id) != nil) } + inactive.map { ($0, f.board(for: $0.id) != nil) }
                 + c.ownProjects.map { ($0, f.board(for: $0.id) != nil) })
             if json {
-                return try render(all.map { ["name": $0.name, "source": $0.ff == nil ? "own" : "FrequentFinder",
+                return try render(all.map { ["name": $0.name, "source": source($0),
                                               "hasBoard": $1, "active": $0.isActive] as [String: Any] })
             }
             if all.isEmpty { return "No projects. Add one with: pmt project add <name>" }
             return all.map { p, b in
-                [p.name, p.ff == nil ? "own" : "FrequentFinder", b ? "board" : "no board"]
+                [p.name, source(p), b ? "board" : "no board"]
                     .joined(separator: "\t") + (p.isActive ? "" : "\t(inactive)")
             }.joined(separator: "\n")
 

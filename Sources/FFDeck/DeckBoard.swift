@@ -175,7 +175,7 @@ extension DeckModel {
     func createBoard() {
         guard let card, let text = boardSetup else { return }
         let names = text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        let ff = Catalog.loadFrequentFinder().config
+        let ff = Catalog.loadFrequentFinder().config.withCards(cards)
         var project = projectIDs[card.name]
         let made = change { file in
             let id = try project ?? file.addOwnProject(card.name, ff: ff)
@@ -427,7 +427,7 @@ extension DeckModel {
         do {
             // A project list that cannot be read counts as empty. The store only uses it to drop
             // own projects that are now in that list, so an empty one drops nothing.
-            boardsFile = try work(BoardsStore(), Catalog.loadFrequentFinder().config)
+            boardsFile = try work(BoardsStore(), Catalog.loadFrequentFinder().config.withCards(cards))
             error = nil
             loadTrash()
             return true
