@@ -120,7 +120,7 @@ struct BoardCard: View {
                         self.column(column)
                     }
                 }
-                Text("↑ ↓ ← → choose     ⇧← ⇧→ move     ⏎ edit     D done     N new     ⌫ delete     C column     / search     O OpenPMTools     ⇧↑ card")
+                Text("↑ ↓ ← → choose     ⇧← ⇧→ move     ⏎ edit     D done     N new     ⌫ delete     C column     / search     ⇧⌫ delete board     ⇧↑ card")
                     .font(.system(size: 14))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -136,6 +136,30 @@ struct BoardCard: View {
             if let panel = model.columnPanel, let column = model.chosenColumn(in: columns) {
                 Color.black.opacity(0.55).contentShape(.rect).onTapGesture { model.columnPanel = nil }
                 ColumnPanelView(panel: panel, column: column)
+            }
+            if model.deletingBoard {
+                let open = columns.filter { !$0.isDone }.map(\.total).reduce(0, +), done = columns.last { $0.isDone }?.total ?? 0
+                Color.black.opacity(0.55).contentShape(.rect).onTapGesture { model.deletingBoard = false }
+                VStack(spacing: 12) {
+                    Text("Delete the whole board?").font(.system(size: 20, weight: .semibold))
+                    Text(name).font(.system(size: 16, weight: .medium)).multilineTextAlignment(.center).lineLimit(2)
+                    Text("It has \(open) open \(open == 1 ? "task" : "tasks") and \(done) finished \(done == 1 ? "task" : "tasks"). All of them go.")
+                    Text("A deleted board cannot come back.").opacity(0.7)
+                    HStack(spacing: 12) {
+                        Button("Keep", role: .cancel) { model.deletingBoard = false }
+                        Button("Delete the board", role: .destructive) { model.deleteBoard() }
+                    }
+                    .padding(.top, 4)
+                    Text("⇧⌫ again deletes     any other key keeps").font(.system(size: 13)).opacity(0.6)
+                }
+                .font(.system(size: 15))
+                .padding(22)
+                .frame(width: 460)
+                .background(Color(white: 0.12), in: .rect(cornerRadius: 14))
+                .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.25)) }
+                .shadow(color: .black.opacity(0.6), radius: 30, y: 12)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Delete the whole board?")
             }
             if let id = model.deletingTask, let task = columns.flatMap(\.tasks).first(where: { $0.id == id }) {
                 Color.black.opacity(0.55).contentShape(.rect).onTapGesture { model.deletingTask = nil }

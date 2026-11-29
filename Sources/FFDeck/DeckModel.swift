@@ -54,6 +54,8 @@ final class DeckModel {
     var columnChoice: String?
     /// The board's column panel: its menu, or the field for a new name. Nil when the panel is not open.
     var columnPanel: ColumnPanel?
+    /// The board asks before it deletes itself with all its tasks.
+    var deletingBoard = false
     /// The local day, for the words of due days and for priorities that a due day raises.
     var today = Day.today()
     /// Today's events, for the first card. Nil when the app may not read the calendars. See `loadAgenda`.
@@ -74,11 +76,11 @@ final class DeckModel {
     var count: Int { cards.count + 1 }
     var card: ProjectCard? { cards.indices.contains(index - 1) ? cards[index - 1] : nil }
 
-    /// A card's sections: its folder and Kanban board, then the owner's note, then the AI's. True marks the AI's.
+    /// A card's sections: its folder, then the owner's note, then the AI's. True marks the AI's.
+    /// The card's Kanban board is not a row: the tab below the card shows it.
     private func sections(of card: ProjectCard?) -> [(NoteSection, Bool)] {
         guard let card else { return [] }
-        let project = [card.property("path").map { Resource(label: "Project folder", target: $0) },
-                       board(of: card).map { Resource(label: "Kanban board", target: Kanban.link($0.project)) }]
+        let project = [card.property("path").map { Resource(label: "Project folder", target: $0) }]
             .compactMap { $0 }.map { NoteSection.Line.resource($0, indent: 0) }
         return (project.isEmpty ? [] : [(NoteSection(title: "Project", lines: project), false)])
             + (card.human?.sections ?? []).map { ($0, false) } + (card.claude?.sections ?? []).map { ($0, true) }
@@ -204,12 +206,6 @@ final class DeckModel {
     }
 
     func vault(_ fromClaude: Bool) -> URL { fromClaude ? vaults.claude : vaults.human }
-
-    /// Opens the middle card's Kanban board in OpenPMTools.
-    func openBoard() {
-        guard let board else { return }
-        open { try Launcher.open(Kanban.link(board.project)) }
-    }
 
     /// Opens a card's note in Obsidian: the owner's note when there is one, else the AI's.
     /// The Scheduled card has no note yet, so it opens the AI's vault, where `Scheduled/` is.
