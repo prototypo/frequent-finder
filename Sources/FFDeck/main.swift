@@ -89,6 +89,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard modifiers.isEmpty else { return false }
         // The "new task" field or the task editor is open: it takes the keys.
         if model.newTaskTitle != nil || model.taskDraft != nil || model.boardSetup != nil { return false }
+        if model.showsBoard, let panel = model.columnPanel {
+            // A name field is open: it takes the keys. The menu takes one key for each action.
+            guard panel == .menu else { return false }
+            switch Int(event.keyCode) {
+            case kVK_ANSI_R: model.columnPanel = .rename(model.board.flatMap { model.chosenColumn(in: model.columns(of: $0)) }?.name ?? "")
+            case kVK_ANSI_A: model.columnPanel = .add("")
+            case kVK_LeftArrow: model.moveColumn(-1)
+            case kVK_RightArrow: model.moveColumn(1)
+            case kVK_Delete, kVK_ForwardDelete: model.removeColumn()
+            default: model.columnPanel = nil
+            }
+            return true
+        }
         let shift = event.modifierFlags.contains(.shift)
         if model.searchText != nil {
             // The search is open: the arrows choose a task and Return goes to it. Every other key goes to the search field.
@@ -117,6 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             case kVK_UpArrow: shift ? model.hideBoard() : model.chooseTask(dx: 0, dy: -1)
             case kVK_ANSI_D: model.finishTask()
             case kVK_ANSI_N: model.newTaskTitle = ""
+            case kVK_ANSI_C: model.openColumnPanel()
             case kVK_Delete, kVK_ForwardDelete: model.deleteTask()
             case kVK_ANSI_Slash, kVK_ANSI_F: model.openSearch()
             case kVK_Return, kVK_ANSI_KeypadEnter, kVK_ANSI_E: model.editTask()

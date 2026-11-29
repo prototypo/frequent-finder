@@ -13,6 +13,13 @@ struct BoardColumn: Identifiable {
     let tasks: [BoardTask]
 }
 
+/// What the board's column panel shows: its menu, or the field for a column's new name or a new column's name.
+enum ColumnPanel: Equatable {
+    case menu
+    case rename(String)
+    case add(String)
+}
+
 /// One task of a board, ready to show.
 struct BoardTask: Identifiable {
     let id: String
@@ -100,6 +107,7 @@ extension DeckModel {
         newTaskTitle = nil
         taskDraft = nil
         deletingTask = nil
+        columnPanel = nil
     }
 
     /// Deletes the chosen task in two steps: the first call asks, the second call deletes. A deleted task cannot come back.
@@ -120,8 +128,10 @@ extension DeckModel {
         let place = column?.tasks.firstIndex { $0.id == id } ?? 0
         guard change({ try $0.deleteCard(id) }) else { return }
         let after = self.board.map { columns(of: $0) } ?? []
-        if let same = after.first(where: { $0.id == column?.id }), !same.tasks.isEmpty {
-            taskSelection = same.tasks[min(place, same.tasks.count - 1)].id
+        if let same = after.first(where: { $0.id == column?.id }) {
+            // The column stays the chosen one, also when its last task is gone.
+            columnChoice = same.id
+            taskSelection = same.tasks.isEmpty ? nil : same.tasks[min(place, same.tasks.count - 1)].id
         } else {
             taskSelection = after.first { !$0.tasks.isEmpty }?.tasks.first?.id
         }
@@ -157,21 +167,74 @@ extension DeckModel {
     func chooseTask(dx: Int, dy: Int) {
         guard let board else { return }
         let columns = columns(of: board)
-        guard let c = columns.firstIndex(where: { $0.tasks.contains { $0.id == taskSelection } }),
-              let r = columns[c].tasks.firstIndex(where: { $0.id == taskSelection }) else {
-            taskSelection = columns.first { !$0.tasks.isEmpty }?.tasks.first?.id
-            return
+        guard let column = chosenColumn(in: columns), let c = columns.firstIndex(where: { $0.id == column.id }) else { return }
+        let r = column.tasks.firstIndex { $0.id == taskSelection }
+        if dy != 0, !column.tasks.isEmpty {
+            taskSelection = column.tasks[min(max((r ?? -1) + dy, 0), column.tasks.count - 1)].id
         }
-        if dy != 0 { taskSelection = columns[c].tasks[min(max(r + dy, 0), columns[c].tasks.count - 1)].id }
-        var next = c + dx
-        while dx != 0, columns.indices.contains(next) {
-            if !columns[next].tasks.isEmpty {
-                taskSelection = columns[next].tasks[min(r, columns[next].tasks.count - 1)].id
-                break
-            }
-            next += dx
+        if dx != 0, columns.indices.contains(c + dx) {
+            // A column with no tasks can be chosen too: its name can change, and it can get a task.
+            let next = columns[c + dx]
+            columnChoice = next.id
+            taskSelection = next.tasks.isEmpty ? nil : next.tasks[min(r ?? 0, next.tasks.count - 1)].id
         }
     }
+
+    /// The chosen column: the column of the chosen task, else the column the arrows went to, else the first.
+    func chosenColumn(in columns: [BoardColumn]) -> BoardColumn? {
+        columns.first { $0.tasks.contains { $0.id == taskSelection } } ?? columns.first { $0.id == columnChoice } ?? columns.first
+    }
+
+    /// The column a new task goes to: the chosen column, or the first when Done is chosen.
+    func newTaskColumn(in columns: [BoardColumn]) -> BoardColumn? {
+        chosenColumn(in: columns).flatMap { $0.isDone ? nil : $0 } ?? columns.first
+    }
+
+    // MARK: Columns
+
+    func openColumnPanel() {
+        guard board != nil else { return }
+        error = nil
+        columnPanel = .menu
+    }
+
+    /// The chosen column of the middle card's board, with its place and the board's project.
+    private var columnInPlace: (project: UUID, index: Int, column: PMTCore.Column)? {
+        guard let board, let chosen = chosenColumn(in: columns(of: board)),
+              let index = board.columns.firstIndex(where: { $0.id == chosen.id }) else { return nil }
+        return (board.project, index, board.columns[index])
+    }
+
+    /// Gives the chosen column a new name. The core checks the name.
+    func renameColumn(to name: String) {
+        guard let place = columnInPlace else { return }
+        if change({ try $0.renameColumn(place.column.name, to: name, project: place.project) }) { columnPanel = nil }
+    }
+
+    /// Adds a column after the chosen one, and chooses it. A new column is never after Done.
+    func addColumn(_ name: String) {
+        guard let place = columnInPlace else { return }
+        guard change({ try $0.addColumn(name, project: place.project, at: place.index + 1) }) else { return }
+        columnPanel = nil
+        taskSelection = nil
+        columnChoice = board?.columns.first { $0.name.caseInsensitiveCompare(name.trimmingCharacters(in: .whitespaces)) == .orderedSame }?.id
+    }
+
+    /// Moves the chosen column one place left or right. Done stays last.
+    func moveColumn(_ by: Int) {
+        guard let place = columnInPlace, place.index + by >= 0 else { return }
+        change { try $0.moveColumn(place.column.name, to: place.index + by, project: place.project) }
+    }
+
+    /// Deletes the chosen column. The core lets only a column with no tasks go, and not Done.
+    func removeColumn() {
+        guard let place = columnInPlace, let board else { return }
+        guard change({ try $0.removeColumn(place.column.name, project: place.project) }) else { return }
+        columnPanel = nil
+        taskSelection = nil
+        columnChoice = board.columns.indices.contains(place.index + 1) ? board.columns[place.index + 1].id : nil
+    }
+
 
     /// Moves the chosen task one column left or right. A task that goes to the last column is finished.
     /// A finished task that goes left comes back to the column next to Done.
@@ -219,13 +282,14 @@ extension DeckModel {
         change { try $0.moveCard(id, to: done.name) }
     }
 
-    /// Adds the task typed in the "new task" field to the first column, and chooses it.
+    /// Adds the task typed in the "new task" field to the chosen column, and chooses it. Never to Done: then the first column.
     func addTask() {
-        guard let project = card.flatMap({ projectIDs[$0.name] }), let title = newTaskTitle else { return }
+        guard let board, let title = newTaskTitle else { return }
         newTaskTitle = nil
         guard !title.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        let column = newTaskColumn(in: columns(of: board))?.name
         var id: String?
-        if change({ id = try $0.addCard(project: project, title: title) }) { taskSelection = id }
+        if change({ id = try $0.addCard(project: board.project, title: title, column: column) }) { taskSelection = id }
     }
 
     /// Applies a change to the newest contents of the boards file, and saves it with its sync stamps.

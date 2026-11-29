@@ -120,8 +120,10 @@ struct BoardCard: View {
                         self.column(column)
                     }
                 }
-                Text("↑ ↓ ← → choose     ⇧← ⇧→ move     ⏎ edit     D done     N new     ⌫ delete     / search     O OpenPMTools     ⇧↑ card")
+                Text("↑ ↓ ← → choose     ⇧← ⇧→ move     ⏎ edit     D done     N new     ⌫ delete     C column     / search     O OpenPMTools     ⇧↑ card")
                     .font(.system(size: 14))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .opacity(0.6)
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
@@ -130,6 +132,10 @@ struct BoardCard: View {
                 // The board is dim and takes no clicks while the editor is open.
                 Color.black.opacity(0.55).contentShape(.rect)
                 TaskEditor(draft: draft).id(draft.id)
+            }
+            if let panel = model.columnPanel, let column = model.chosenColumn(in: columns) {
+                Color.black.opacity(0.55).contentShape(.rect).onTapGesture { model.columnPanel = nil }
+                ColumnPanelView(panel: panel, column: column)
             }
             if let id = model.deletingTask, let task = columns.flatMap(\.tasks).first(where: { $0.id == id }) {
                 Color.black.opacity(0.55).contentShape(.rect).onTapGesture { model.deletingTask = nil }
@@ -168,8 +174,8 @@ struct BoardCard: View {
             .font(.system(size: 13, weight: .semibold))
             .tracking(1.5)
             .opacity(0.65)
-            // A new task goes to the first column.
-            if column.id == columns.first?.id, model.newTaskTitle != nil {
+            // A new task goes to the chosen column.
+            if column.id == model.newTaskColumn(in: columns)?.id, model.newTaskTitle != nil {
                 TextField("New task. Return adds it, esc stops.", text: Binding(get: { model.newTaskTitle ?? "" }, set: {
                     // Only while the field is open. A field that closes writes its text one more time,
                     // and that write must not open the field again.
@@ -195,7 +201,10 @@ struct BoardCard: View {
                                 model.dropTask(id, to: column.name, onto: column.isDone ? nil : task.id, below: below)
                             }
                             .id(task.id)
-                            .onTapGesture { model.taskSelection = task.id }
+                            .onTapGesture {
+                                model.taskSelection = task.id
+                                model.columnChoice = column.id
+                            }
                         }
                         if column.total > column.tasks.count {
                             Text("The newest \(column.tasks.count) of \(column.total).").font(.system(size: 13)).opacity(0.5)
@@ -211,11 +220,67 @@ struct BoardCard: View {
         .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(.white.opacity(dropColumn == column.id ? 0.2 : 0.08), in: .rect(cornerRadius: 14))
+        // The chosen column has a border: the column panel and a new task go to it.
+        .overlay { if column.id == model.chosenColumn(in: columns)?.id { RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.3)) } }
         // A drop on the empty part of a column puts the task last in it. The last column finishes it.
         .dropDestination(for: String.self) { ids, _ in
             guard let id = ids.first else { return false }
             return model.dropTask(id, to: column.name, onto: nil, below: false)
         } isTargeted: { dropColumn = $0 ? column.id : (dropColumn == column.id ? nil : dropColumn) }
+    }
+}
+
+/// The column panel: what can be done with the chosen column, one key for each, or the field for a name.
+/// The same actions as the column menu of OpenPMTools.
+struct ColumnPanelView: View {
+    @Environment(DeckModel.self) private var model
+    let panel: ColumnPanel
+    let column: BoardColumn
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            switch panel {
+            case .menu:
+                Text("Column “\(column.name)”").font(.system(size: 20, weight: .semibold)).lineLimit(2)
+                ForEach(["R     give it a new name", "A     add a column after it", "←  →     move it left or right",
+                         "⌫     delete it (only a column with no tasks)"], id: \.self) { Text($0) }
+                Text(column.isDone ? "This is the last column, Done. It cannot move and cannot be deleted." : "The last column, Done, stays last.")
+                    .font(.system(size: 13)).opacity(0.7)
+            case .rename(let text):
+                Text("New name for “\(column.name)”").font(.system(size: 20, weight: .semibold)).lineLimit(2)
+                field(text, prompt: column.name) { model.columnPanel = .rename($0) } submit: { model.renameColumn(to: $0) }
+            case .add(let text):
+                Text("New column after “\(column.name)”").font(.system(size: 20, weight: .semibold)).lineLimit(2)
+                field(text, prompt: "Name of the column") { model.columnPanel = .add($0) } submit: { model.addColumn($0) }
+            }
+            // An action the core does not allow leaves the panel open, with the reason.
+            if let error = model.error { Text(error).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+            Text(panel == .menu ? "any other key closes" : "⏎ save     esc back").font(.system(size: 13)).opacity(0.6)
+        }
+        .font(.system(size: 15))
+        .padding(22)
+        .frame(width: 460, alignment: .leading)
+        .background(Color(white: 0.12), in: .rect(cornerRadius: 14))
+        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.25)) }
+        .shadow(color: .black.opacity(0.6), radius: 30, y: 12)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Column \(column.name)")
+    }
+
+    private func field(_ text: String, prompt: String, set: @escaping (String) -> Void, submit: @escaping (String) -> Void) -> some View {
+        TextField(prompt, text: Binding(get: { text }, set: {
+            // Only while this field is open; a field that closes writes its text one more time.
+            if model.columnPanel == panel { set($0) }
+        }))
+        .textFieldStyle(.plain)
+        .font(.system(size: 18, weight: .medium))
+        .padding(10)
+        .background(.white.opacity(0.14), in: .rect(cornerRadius: 8))
+        .focused($typing)
+        .onSubmit { submit(text) }
+        .onExitCommand { model.columnPanel = .menu }
+        .onAppear { typing = true }
     }
 }
 
