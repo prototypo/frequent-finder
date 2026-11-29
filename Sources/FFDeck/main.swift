@@ -35,6 +35,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         if !installHotKey() { model.error = "Control-Option-Space is taken by another app. Open this app again to show it." }
         Task {
+            // The first start asks where the files go. `--choose-folder` asks again.
+            guard chooseFolder() else { return NSApp.terminate(nil) }
+            model.vaults = Vaults.standard
             // Setup comes before the first show, so a macOS privacy question is not under the overlay.
             await model.setUp()
             watch()
@@ -44,6 +47,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             show()
         }
+    }
+
+    /// Asks the owner for the folder of the two vaults when nothing says where they are, and keeps the answer.
+    /// The folder can be in Dropbox or iCloud Drive, or only on this Mac. False when the app has no folder to work in.
+    private func chooseFolder() -> Bool {
+        let again = CommandLine.arguments.contains("--choose-folder")
+        // This also keeps the old place, Dropbox, as the choice on a Mac that has its vaults there.
+        let needs = Vaults.needsFolder(environment: ProcessInfo.processInfo.environment, settings: Vaults.settingsURL)
+        guard again || needs else { return true }
+        let fm = FileManager.default
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Use This Folder"
+        panel.message = "Choose the folder for your Frequent Finder files. The app makes two folders in it: “FF Human” for your notes "
+            + "and “FF Claude” for the AI's. The folder can be in Dropbox or iCloud Drive, or only on this Mac."
+        panel.directoryURL = Vaults.chosenFolder() ?? (fm.fileExists(atPath: Vaults.firstFolder.path) ? Vaults.firstFolder
+            : fm.homeDirectoryForCurrentUser.appendingPathComponent("Documents"))
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let folder = panel.url else {
+            // Asked again and stopped: the folder from before stays.
+            if !needs { return true }
+            alert("Frequent Finder Deck needs a folder for its files.", "Open the app again to choose one.")
+            return false
+        }
+        do {
+            try Vaults.choose(folder)
+            return true
+        } catch {
+            alert("The choice could not be kept.", "\(error.localizedDescription)")
+            return false
+        }
+    }
+
+    private func alert(_ message: String, _ detail: String) {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.informativeText = detail
+        alert.runModal()
     }
 
     /// Opening the app again shows the overlay.
@@ -200,7 +244,11 @@ func installHotKey() -> Bool {
 // launchd runs the app with --jobs each morning. The app runs the job script because macOS gives the
 // Dropbox folder to an app the owner allowed, not to a background script.
 if CommandLine.arguments.contains("--jobs") {
-    guard let script = Bundle.main.url(forResource: "deck-jobs", withExtension: "sh"), let job = try? Process.run(script, arguments: []) else {
+    let job = Process()
+    job.executableURL = Bundle.main.url(forResource: "deck-jobs", withExtension: "sh")
+    // The script learns from the app where the AI's vault is.
+    job.environment = ProcessInfo.processInfo.environment.merging(["FF_CLAUDE_VAULT": Vaults.standard.claude.path]) { _, new in new }
+    guard job.executableURL != nil, (try? job.run()) != nil else {
         FileHandle.standardError.write(Data("No deck-jobs.sh in the app. Build the app with scripts/make-app.sh.\n".utf8))
         exit(1)
     }

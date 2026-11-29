@@ -12,7 +12,10 @@
 #
 # Log: ~/Library/Logs/ff-deck-jobs.log
 set -u
-vault="${FF_CLAUDE_VAULT:-$HOME/Library/CloudStorage/Dropbox/FF Claude}"
+# The app gives the place of the AI's vault. Run by hand, the script reads the folder the owner chose, else Dropbox.
+folder=$(/usr/bin/plutil -extract vaults raw "${FF_DECK_CONFIG:-$HOME/.config/frequent-finder/deck.json}" 2>/dev/null)
+folder="${folder/#\~/$HOME}"
+vault="${FF_CLAUDE_VAULT:-${folder:-$HOME/Library/CloudStorage/Dropbox}/FF Claude}"
 label=org.hyland-wood.ff-deck-jobs
 
 if [[ "${1:-}" == --install ]]; then

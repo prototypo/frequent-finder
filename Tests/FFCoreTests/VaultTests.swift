@@ -196,6 +196,34 @@ private func tempVaults() throws -> Vaults {
     #expect(Vaults(human: vaults.claude, claude: vaults.human).loadCards().count == 3)
 }
 
+@Test func vaultsAreWhereTheOwnerChose() throws {
+    let dir = try makeTempDir()
+    let settings = URL(fileURLWithPath: dir + "/config/deck.json"), old = URL(fileURLWithPath: dir + "/Dropbox")
+    // Nothing chosen and no vaults from before: the app must ask. Until then the place is Dropbox.
+    #expect(Vaults.chosenFolder(settings: settings) == nil)
+    #expect(Vaults.needsFolder(environment: [:], settings: settings, firstFolder: old))
+    #expect(Vaults.resolve(environment: [:], settings: settings) == Vaults(in: Vaults.firstFolder))
+
+    // A choice is kept, with `~` for the home folder, and read back.
+    let home = FileManager.default.homeDirectoryForCurrentUser
+    try Vaults.choose(home.appendingPathComponent("My Files/Deck"), settings: settings)
+    #expect(try String(contentsOf: settings, encoding: .utf8).contains("~"))
+    #expect(Vaults.chosenFolder(settings: settings)?.path == home.path + "/My Files/Deck")
+    #expect(Vaults.resolve(environment: [:], settings: settings).claude.path == home.path + "/My Files/Deck/FF Claude")
+    #expect(!Vaults.needsFolder(environment: [:], settings: settings, firstFolder: old))
+
+    // The test variables win over the choice.
+    let test = Vaults.resolve(environment: ["FF_HUMAN_VAULT": "/tmp/h", "FF_CLAUDE_VAULT": "~/c"], settings: settings)
+    #expect(test.human.path == "/tmp/h" && test.claude.path == home.path + "/c")
+
+    // Vaults that are in the old place from before are kept there, with no question.
+    let fresh = URL(fileURLWithPath: dir + "/other/deck.json")
+    try write("x", old.path + "/FF Human/AGENTS.md")
+    #expect(!Vaults.needsFolder(environment: [:], settings: fresh, firstFolder: old))
+    #expect(Vaults.chosenFolder(settings: fresh)?.path == old.path)
+    #expect(!Vaults.needsFolder(environment: ["FF_HUMAN_VAULT": "/tmp/h"], settings: URL(fileURLWithPath: dir + "/none.json"), firstFolder: URL(fileURLWithPath: dir + "/none")))
+}
+
 @Test func themeNamesThePictureOfEachCard() throws {
     let vaults = try tempVaults()
     let root = vaults.claude.path
