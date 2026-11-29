@@ -185,7 +185,7 @@ extension DeckModel {
     /// Applies a change to the newest contents of the boards file, and saves it with its sync stamps.
     /// A boards file that cannot be read is never written.
     @discardableResult
-    private func change(_ edit: (inout BoardsFile) throws -> Void) -> Bool {
+    func change(_ edit: (inout BoardsFile) throws -> Void) -> Bool {
         do {
             // A project list that cannot be read counts as empty. The store only uses it to drop
             // own projects that are now in that list, so an empty one drops nothing.

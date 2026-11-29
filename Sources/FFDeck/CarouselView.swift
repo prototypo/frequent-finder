@@ -90,7 +90,12 @@ struct RootView: View {
                     // Above the cards, the board and the error message: nothing may cover the menu.
                     .zIndex(5)
                 }
-                if let error = model.error {
+                if model.searchText != nil {
+                    // Above the cards and the board, which are dim and take no clicks while the search is open.
+                    Color.black.opacity(0.55).contentShape(.rect).onTapGesture { model.closeSearch() }.zIndex(6)
+                    SearchView().zIndex(6)
+                }
+                if let error = model.error, model.searchText == nil {
                     Text(error)
                         .font(.title3)
                         .padding(.horizontal, 16)
@@ -221,7 +226,7 @@ struct DetailView: View {
             HStack(spacing: 16) {
                 if allFromClaude { fromClaude }
                 Spacer()
-                Text("← → project     ↑ ↓ choose     ⏎ open     E edit     T theme     esc hide")
+                Text("← → project     ↑ ↓ choose     ⏎ open     E edit     T theme     / search     esc hide")
                     .font(.system(size: 14))
                     .opacity(isHero ? 0.6 : 0)
             }
