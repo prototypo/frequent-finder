@@ -87,8 +87,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let modifiers = event.modifierFlags.intersection([.command, .option, .control])
         if modifiers == .command, event.keyCode == kVK_ANSI_Q { NSApp.terminate(nil) }
         guard modifiers.isEmpty else { return false }
-        // The "new task" field is open: it takes the keys.
-        if model.newTaskTitle != nil { return false }
+        // The "new task" field or the task editor is open: it takes the keys.
+        if model.newTaskTitle != nil || model.taskDraft != nil { return false }
         let shift = event.modifierFlags.contains(.shift)
         if model.showsBoard {
             // On the board the arrows choose a task, and with shift they move it. Shift-up goes back to the card.
@@ -99,7 +99,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             case kVK_UpArrow: shift ? model.hideBoard() : model.chooseTask(dx: 0, dy: -1)
             case kVK_ANSI_D: model.finishTask()
             case kVK_ANSI_N: model.newTaskTitle = ""
-            case kVK_Return, kVK_ANSI_KeypadEnter: model.openBoard()
+            case kVK_Return, kVK_ANSI_KeypadEnter, kVK_ANSI_E: model.editTask()
+            case kVK_ANSI_O: model.openBoard()
             case kVK_Escape: model.hideBoard()
             case kVK_ANSI_T: model.nextTheme()
             default: return false

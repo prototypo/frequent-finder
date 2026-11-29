@@ -54,12 +54,17 @@ struct BoardCard: View {
                         self.column(column)
                     }
                 }
-                Text("↑ ↓ ← → choose     ⇧← ⇧→ move     D done     N new     ⏎ OpenPMTools     ⇧↑ card")
+                Text("↑ ↓ ← → choose     ⇧← ⇧→ move     ⏎ edit     D done     N new     O OpenPMTools     ⇧↑ card")
                     .font(.system(size: 14))
                     .opacity(0.6)
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .padding(36)
+            if let draft = model.taskDraft {
+                // The board is dim and takes no clicks while the editor is open.
+                Color.black.opacity(0.55).contentShape(.rect)
+                TaskEditor(draft: draft).id(draft.id)
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Kanban board of \(name)")

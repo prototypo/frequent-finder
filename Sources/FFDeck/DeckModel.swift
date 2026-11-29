@@ -38,6 +38,8 @@ final class DeckModel {
     var taskSelection: String?
     /// What is typed in the board's "new task" field. Nil when the field is not open.
     var newTaskTitle: String?
+    /// The task in the board's editor. Nil when the editor is not open.
+    var taskDraft: TaskDraft?
     /// The local day, for the words of due days and for priorities that a due day raises.
     var today = Day.today()
     /// Today's events, for the first card. Nil when the app may not read the calendars. See `loadAgenda`.
