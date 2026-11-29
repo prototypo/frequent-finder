@@ -1,0 +1,141 @@
+import FFCore
+import SwiftUI
+
+/// The sign below a card that it has a Kanban board: the board's columns with their task counts.
+/// A click, or shift-down, shows the board.
+struct BoardTab: View {
+    @Environment(DeckModel.self) private var model
+    let columns: [BoardColumn]
+
+    static let height: CGFloat = 46
+
+    var body: some View {
+        Button {
+            model.showBoard()
+        } label: {
+            HStack(spacing: 18) {
+                Label("Kanban board", systemImage: "rectangle.split.3x1").fontWeight(.semibold)
+                ForEach(columns) { column in
+                    Text("\(column.name) \(column.total)").opacity(0.75).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Text("⇧↓ show").opacity(0.6).fixedSize()
+            }
+            .font(.system(size: 15))
+            .padding(.horizontal, 22)
+            .frame(maxWidth: .infinity)
+            .frame(height: Self.height)
+            .background(.white.opacity(0.14), in: .rect(bottomLeadingRadius: 14, bottomTrailingRadius: 14))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Show the Kanban board. " + columns.map { "\($0.name): \($0.total)" }.joined(separator: ", "))
+    }
+}
+
+/// A project's Kanban board as one wide card: its columns side by side, each with its tasks.
+/// The arrows choose a task; see the hint line for what changes it.
+struct BoardCard: View {
+    @Environment(DeckModel.self) private var model
+    let name: String
+    let columns: [BoardColumn]
+    let art: CardArt
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        ZStack {
+            art
+            Color.black.opacity(0.75)
+            VStack(alignment: .leading, spacing: 14) {
+                Text("KANBAN BOARD").font(.system(size: 15, weight: .semibold)).tracking(2).opacity(0.7)
+                Text(name).font(.system(size: 40, weight: .semibold)).lineLimit(1)
+                HStack(alignment: .top, spacing: 16) {
+                    ForEach(columns) { column in
+                        self.column(column)
+                    }
+                }
+                Text("↑ ↓ ← → choose     ⇧← ⇧→ move     D done     N new     ⏎ OpenPMTools     ⇧↑ card")
+                    .font(.system(size: 14))
+                    .opacity(0.6)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .padding(36)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Kanban board of \(name)")
+    }
+
+    private func column(_ column: BoardColumn) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            // The count stays in view when a long name is cut short.
+            HStack(spacing: 8) {
+                Text(column.name.uppercased()).lineLimit(1)
+                Text("\(column.total)").fixedSize()
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .tracking(1.5)
+            .opacity(0.65)
+            // A new task goes to the first column.
+            if column.id == columns.first?.id, model.newTaskTitle != nil {
+                TextField("New task. Return adds it, esc stops.", text: Binding(get: { model.newTaskTitle ?? "" }, set: { model.newTaskTitle = $0 }))
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 16, weight: .medium))
+                    .padding(10)
+                    .background(.white.opacity(0.22), in: .rect(cornerRadius: 8))
+                    .focused($typing)
+                    .onSubmit { model.addTask() }
+                    .onExitCommand { model.newTaskTitle = nil }
+                    .onAppear { typing = true }
+            }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    // Lazy: a column can have more than a hundred tasks.
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        if column.tasks.isEmpty { Text("No tasks").font(.system(size: 15)).opacity(0.5) }
+                        ForEach(column.tasks) { task in
+                            TaskTile(task: task, isSelected: task.id == model.taskSelection)
+                                .id(task.id)
+                                .onTapGesture { model.taskSelection = task.id }
+                        }
+                        if column.total > column.tasks.count {
+                            Text("The newest \(column.tasks.count) of \(column.total).").font(.system(size: 13)).opacity(0.5)
+                        }
+                    }
+                }
+                // Keeps the chosen task in view, so the arrow keys also scroll a long column.
+                .onChange(of: model.taskSelection) { _, id in
+                    if let id, column.tasks.contains(where: { $0.id == id }) { withAnimation(glide) { proxy.scrollTo(id) } }
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(.white.opacity(0.08), in: .rect(cornerRadius: 14))
+    }
+}
+
+/// One task on the board: its title, then its priority and day when it has them, then the start of its notes.
+struct TaskTile: View {
+    let task: BoardTask
+    let isSelected: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(task.title).font(.system(size: 16, weight: .medium)).lineLimit(3)
+            // Words and marks, not colour, say what matters.
+            if !facts.isEmpty { Text(facts).font(.system(size: 12, weight: .semibold)).opacity(0.8) }
+            if let notes = task.notes, !notes.isEmpty {
+                Text(notes).font(.system(size: 13)).opacity(0.6).lineLimit(2)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.white.opacity(isSelected ? 0.26 : 0.1), in: .rect(cornerRadius: 8))
+        .overlay { if isSelected { RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.7), lineWidth: 1.5) } }
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private var facts: String { [task.priority, task.date].compactMap { $0 }.joined(separator: "  ·  ") }
+}

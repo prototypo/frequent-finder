@@ -341,32 +341,13 @@ private func tempVaults() throws -> Vaults {
     }
 }
 
-@Test func cardsWithABoardGetItsLink() throws {
-    let dir = try makeTempDir()
-    let byName = Project(name: "By: Name", path: nil), renamed = Project(name: "Old name", path: nil), noBoard = Project(name: "No board", path: nil)
-    try write("""
-        {"boards": [{"project": "\(byName.id.uuidString)", "columns": [
-            {"id": "a", "name": "To Do", "tasks": [{"id": "1", "title": "One", "notes": "N", "priority": "high", "due": "2026-11-30"}, {"id": "2", "title": "Two"}]},
-            {"id": "b", "name": "Done", "tasks": []}
-        ]}, {"project": "\(renamed.id.uuidString.lowercased())"}], "ownProjects": []}
-        """, dir + "/boards.json")
-    let columns = Kanban.columns(at: URL(fileURLWithPath: dir + "/boards.json"))
-    let toDoAndDone = [
-        Kanban.Column(name: "To Do", tasks: [Kanban.Task(title: "One", notes: "N", priority: "high", due: "2026-11-30"), Kanban.Task(title: "Two")]),
-        Kanban.Column(name: "Done", tasks: []),
-    ]
-    #expect(columns == [byName.id: toDoAndDone, renamed.id: []])
-    #expect(Kanban.columns(at: URL(fileURLWithPath: dir + "/none.json")).isEmpty)
-
-    let cards = [
-        ProjectCard(name: "by- name"),
-        ProjectCard(name: "New name", human: ProjectNote(markdown: "---\nid: \(renamed.id.uuidString)\n---\n")),
-        ProjectCard(name: "No board"),
-        ProjectCard(name: "Not in the list"),
-    ]
-    #expect(Kanban.boards(for: cards, config: Config(projects: [byName, renamed, noBoard]), columns: columns) == [
-        "by- name": Kanban.Board(link: "openpmtools://project/\(byName.id.uuidString.lowercased())", columns: toDoAndDone),
-        "New name": Kanban.Board(link: "openpmtools://project/\(renamed.id.uuidString.lowercased())", columns: []),
-    ])
-    #expect(Resource(label: "Kanban board", target: "openpmtools://project/x").kind == .other)
+@Test func cardsFindTheirProjectInTheOldList() {
+    let byName = Project(name: "By: Name", path: nil), renamed = Project(name: "Old name", path: nil)
+    let config = Config(projects: [byName, renamed])
+    // By the note's name, written as a file name; or by the note's `id` property after a rename.
+    #expect(ProjectCard(name: "by- name").projectID(in: config) == byName.id)
+    #expect(ProjectCard(name: "New name", human: ProjectNote(markdown: "---\nid: \(renamed.id.uuidString)\n---\n")).projectID(in: config) == renamed.id)
+    #expect(ProjectCard(name: "Not in the list").projectID(in: config) == nil)
+    #expect(Kanban.link(byName.id) == "openpmtools://project/\(byName.id.uuidString.lowercased())")
+    #expect(Resource(label: "Kanban board", target: Kanban.link(byName.id)).kind == .other)
 }

@@ -2,6 +2,7 @@ import AppKit
 import EventKit
 import Carbon.HIToolbox
 import FFCore
+import PMTCore
 import SwiftUI
 
 /// A borderless panel takes keys only if it says it can.
@@ -73,7 +74,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func handle(_ event: NSEvent) -> Bool {
         if event.type == .scrollWheel {
             // Up and down scrolls the middle card's list; sideways moves between cards.
-            guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) else { return false }
+            // On the board a sideways scroll does nothing: the columns scroll up and down only.
+            guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY), !model.showsBoard else { return false }
             let delta = event.scrollingDeltaX
             // One card per swipe: skip the glide after the fingers lift, and wait between steps.
             if event.momentumPhase.isEmpty, abs(delta) > (event.hasPreciseScrollingDeltas ? 8 : 0.5), Date().timeIntervalSince(lastScroll) > 0.45 {
@@ -85,14 +87,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let modifiers = event.modifierFlags.intersection([.command, .option, .control])
         if modifiers == .command, event.keyCode == kVK_ANSI_Q { NSApp.terminate(nil) }
         guard modifiers.isEmpty else { return false }
+        // The "new task" field is open: it takes the keys.
+        if model.newTaskTitle != nil { return false }
+        let shift = event.modifierFlags.contains(.shift)
+        if model.showsBoard {
+            // On the board the arrows choose a task, and with shift they move it. Shift-up goes back to the card.
+            switch Int(event.keyCode) {
+            case kVK_LeftArrow: shift ? model.moveTask(-1) : model.chooseTask(dx: -1, dy: 0)
+            case kVK_RightArrow: shift ? model.moveTask(1) : model.chooseTask(dx: 1, dy: 0)
+            case kVK_DownArrow: if !shift { model.chooseTask(dx: 0, dy: 1) }
+            case kVK_UpArrow: shift ? model.hideBoard() : model.chooseTask(dx: 0, dy: -1)
+            case kVK_ANSI_D: model.finishTask()
+            case kVK_ANSI_N: model.newTaskTitle = ""
+            case kVK_Return, kVK_ANSI_KeypadEnter: model.openBoard()
+            case kVK_Escape: model.hideBoard()
+            case kVK_ANSI_T: model.nextTheme()
+            default: return false
+            }
+            return true
+        }
         switch Int(event.keyCode) {
         case kVK_LeftArrow: model.step(-1)
         case kVK_RightArrow: model.step(1)
-        // The Kanban board is "below" its card: shift-down shows it, shift-up or esc goes back to the card.
-        case kVK_DownArrow: event.modifierFlags.contains(.shift) ? model.showBoard() : model.move(1)
-        case kVK_UpArrow: event.modifierFlags.contains(.shift) ? model.hideBoard() : model.move(-1)
-        case kVK_Return, kVK_ANSI_KeypadEnter: model.showsBoard ? model.openBoard() : model.activate()
-        case kVK_Escape: model.showsBoard ? model.hideBoard() : hide()
+        // The Kanban board is "below" its card: shift-down shows it.
+        case kVK_DownArrow: shift ? model.showBoard() : model.move(1)
+        case kVK_UpArrow: model.move(-1)
+        case kVK_Return, kVK_ANSI_KeypadEnter: model.activate()
+        case kVK_Escape: hide()
         case kVK_ANSI_E: model.edit(model.card)
         case kVK_ANSI_T: model.nextTheme()
         default: return false
@@ -100,12 +121,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return true
     }
 
-    /// Reloads when anything in either vault changes. A folder watch would miss a note saved in place.
+    /// Reloads when anything in either vault or the boards file changes. A folder watch would miss a note saved in place.
     private func watch() {
         let callback: FSEventStreamCallback = { _, _, _, _, _, _ in
             MainActor.assumeIsolated { (NSApp.delegate as? AppDelegate)?.model.reload() }
         }
-        let paths = [model.vaults.human.path, model.vaults.claude.path] as CFArray
+        // The folder of the boards file too, so a change by `pmt` or OpenPMTools shows at once.
+        let paths = [model.vaults.human.path, model.vaults.claude.path, BoardsStore.defaultURL.deletingLastPathComponent().path] as CFArray
         guard let stream = FSEventStreamCreate(nil, callback, nil, paths, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.5,
                                                FSEventStreamCreateFlags(kFSEventStreamCreateFlagNoDefer)) else { return }
         FSEventStreamSetDispatchQueue(stream, .main)

@@ -76,7 +76,8 @@ codesign --force --sign - "$DECK"
 
 mkdir -p "$HOME/.local/bin"
 cp "$BIN/ff" "$HOME/.local/bin/ff"
-echo "Built $APP and $DECK; installed ff to ~/.local/bin/ff"
+cp "$BIN/pmt" "$HOME/.local/bin/pmt"
+echo "Built $APP and $DECK; installed ff and pmt to ~/.local/bin"
 
 if [[ "${1:-}" == "--install" ]]; then
     rm -rf /Applications/FrequentFinder.app
