@@ -90,6 +90,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // The "new task" field or the task editor is open: it takes the keys.
         if model.newTaskTitle != nil || model.taskDraft != nil { return false }
         let shift = event.modifierFlags.contains(.shift)
+        if model.showsBoard, model.deletingTask != nil {
+            // The board asks "delete?": the delete key again says yes. Every other key says no.
+            if [kVK_Delete, kVK_ForwardDelete].contains(Int(event.keyCode)) { model.deleteTask() } else { model.deletingTask = nil }
+            return true
+        }
         if model.showsBoard {
             // On the board the arrows choose a task, and with shift they move it. Shift-up goes back to the card.
             switch Int(event.keyCode) {
@@ -99,6 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             case kVK_UpArrow: shift ? model.hideBoard() : model.chooseTask(dx: 0, dy: -1)
             case kVK_ANSI_D: model.finishTask()
             case kVK_ANSI_N: model.newTaskTitle = ""
+            case kVK_Delete, kVK_ForwardDelete: model.deleteTask()
             case kVK_Return, kVK_ANSI_KeypadEnter, kVK_ANSI_E: model.editTask()
             case kVK_ANSI_O: model.openBoard()
             case kVK_Escape: model.hideBoard()
