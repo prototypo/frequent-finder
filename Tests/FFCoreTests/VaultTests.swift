@@ -2,6 +2,8 @@ import Foundation
 import Testing
 @testable import FFCore
 
+private func fm_remove(_ path: String) throws { try FileManager.default.removeItem(atPath: path) }
+
 private func write(_ text: String, _ path: String) throws {
     try FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
     try text.write(toFile: path, atomically: true, encoding: .utf8)
@@ -309,6 +311,14 @@ private func tempVaults() throws -> Vaults {
     try write("x", root + "/Backgrounds/Weather/rain-night.jpg")
     #expect(vaults.pictures(for: [own], at: evening).mapValues(\.lastPathComponent) == ["maritime": "rain-night.jpg"])
     #expect(vaults.pictures(for: [own], at: noon).mapValues(\.lastPathComponent) == ["maritime": "rain.jpg"])
+
+    // A theme with `pictures: none` gives no card a picture, also when it has a group for the card.
+    // A card's own picture stays.
+    try write("---\ntype: theme\npictures: none\n---\n## Maritime\n![[boats.jpg]]\n", root + "/Themes/Plain.md")
+    try write("---\ntheme: Plain\n---\n", root + "/Settings.md")
+    #expect(vaults.pictures(for: [gone], at: noon).isEmpty)
+    #expect(vaults.pictures(for: [own], at: noon).mapValues(\.lastPathComponent) == ["maritime": "rain.jpg"])
+    try fm_remove(root + "/Themes/Plain.md")
 
     // The switcher lists the theme notes and writes only the `theme` line.
     #expect(vaults.themeNames() == ["Art", "Space"])

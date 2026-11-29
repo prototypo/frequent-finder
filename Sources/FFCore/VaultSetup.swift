@@ -46,6 +46,9 @@ public enum VaultSetup {
                     files["Projects/\(name).md"] = project.noteMarkdown(order: index + 1)
                     imported.append(name)
                 }
+            } else {
+                // One theme that needs no picture files, so the theme list is not empty.
+                files["Themes/Colours.md"] = coloursTheme
             }
             for folder in isHuman ? ["Projects"] : ["Projects", "Backgrounds", "Themes", "Scheduled"] {
                 try fm.createDirectory(at: vault.appendingPathComponent(folder), withIntermediateDirectories: true)
@@ -58,6 +61,19 @@ public enum VaultSetup {
         }
         return imported
     }
+
+    /// The theme with no pictures: every card shows its drawn art.
+    static let coloursTheme = """
+        ---
+        type: theme
+        pictures: none
+        ---
+        No theme pictures. Each card shows its drawn art: colours from its name, and a symbol.
+        A card with a picture of its own, such as Weather, keeps it.
+        The symbol comes from the note's `icon` property, else from a word in the card's name.
+        To use this theme, write `theme: Colours` in `Settings.md`.
+
+        """
 
     /// A project name as a file name: characters that Obsidian or the file system refuse become "-".
     public static func fileName(for projectName: String) -> String {
@@ -163,7 +179,8 @@ public enum VaultSetup {
         - `Settings.md`: the `theme` property names the current theme. Example: `theme: Paintings`.
         - `Themes/<Theme Name>.md`: the pictures of one theme. Each `## Card Name` group has a picture line,
           `![what it is](Backgrounds/<Theme Name>/file.jpg)`, then a line with its maker, licence and source.
-          A card with no group in the current theme has drawn art.
+          A card with no group in the current theme has drawn art: colours and a symbol from its name.
+          A theme with the property `pictures: none` gives no card a picture. A card's own `picture` still shows.
         - `Backgrounds/<Theme Name>/`: the picture files (`.jpg`, `.png`, `.heic`, `.webp`). Use only pictures
           the owner may use.
         - `Kanban/boards.json`: the Kanban boards of all projects. The Deck and the `pmt` command write it.
