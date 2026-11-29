@@ -26,20 +26,24 @@ struct RootView: View {
                 ZStack {
                 ForEach(Array(names.enumerated()), id: \.element) { i, _ in
                     let slot = slot(of: i)
+                    // The other level is off the screen: the project cards wait below the top level, and the top
+                    // level is above the project cards. A change of level moves both, like the board.
+                    let level = model.level(of: i).contains(model.index) ? 0 : model.onProjects ? -1 : 1
                     // Only the middle card and its neighbours are built; the next ones out stay ready, unseen.
                     if abs(slot) <= 2 {
-                        CardView(card: i == 0 ? nil : model.cards[i - 1], isHero: slot == 0)
+                        CardView(card: i == 0 ? nil : model.cards[i - 1], isHero: slot == 0 && level == 0)
                             .frame(width: width * 0.68, height: height * 0.74)
                             .clipShape(.rect(cornerRadius: 16))
                             .shadow(color: .black.opacity(0.5), radius: 40, x: 16, y: 30)
                             .saturation(slot == 0 ? 1 : 0.86)
                             .brightness(slot == 0 ? 0 : -0.18)
-                            .opacity(model.showsBoard ? 0 : slot == 0 ? 1 : abs(slot) == 1 ? 0.7 : 0)
+                            .opacity(model.showsBoard || level != 0 ? 0 : slot == 0 ? 1 : abs(slot) == 1 ? 0.7 : 0)
                             .scaleEffect(slot == 0 ? 1 : 0.8)
                             .rotation3DEffect(.degrees(Double(-4 * slot)), axis: (0, 1, 0))
                             // The cards go up and out when the board comes up from below.
-                            .offset(x: CGFloat(slot) * width * 0.42, y: model.showsBoard ? -height * 0.5 : 0)
+                            .offset(x: CGFloat(slot) * width * 0.42, y: level != 0 ? CGFloat(level) * height * 0.6 : model.showsBoard ? -height * 0.5 : 0)
                             .zIndex(slot == 0 ? 1 : 0)
+                            .allowsHitTesting(level == 0)
                             .onTapGesture { model.tap(i) }
                     }
                 }
@@ -70,6 +74,13 @@ struct RootView: View {
                         .opacity(model.showsBoard && !model.bigBoard ? 1 : 0)
                         .zIndex(3)
                         .id("board \(model.index)")
+                } else if !model.onProjects {
+                    // The top level: a tab says that the project cards are one level down.
+                    if model.firstProject < model.count {
+                        LevelTab(projects: model.count - model.firstProject)
+                            .frame(width: width * 0.5)
+                            .offset(y: height * 0.37 + BoardTab.height / 2)
+                    }
                 } else if model.card?.human != nil {
                     // A project with no board: a dim tab says that shift-down makes one, or that U brings a deleted one back.
                     NewBoardTab()
@@ -115,6 +126,11 @@ struct RootView: View {
                     Color.black.opacity(0.55).contentShape(.rect).onTapGesture { model.closeSearch() }.zIndex(6)
                     SearchView().zIndex(6)
                 }
+                if model.lightbox != nil {
+                    // Above everything but the Theme menu's own layer: all cards, small.
+                    Color.black.opacity(0.82).contentShape(.rect).onTapGesture { model.lightbox = nil }.zIndex(6).transition(.opacity)
+                    LightboxView().zIndex(6).transition(.opacity)
+                }
                 if let error = model.error, model.searchText == nil, model.boardSetup == nil {
                     Text(error)
                         .font(.title3)
@@ -130,6 +146,7 @@ struct RootView: View {
             .animation(glide, value: model.index)
             .animation(glide, value: model.showsBoard)
             .animation(glide, value: model.bigBoard)
+            .animation(glide, value: model.lightbox != nil)
         }
         .ignoresSafeArea()
         .foregroundStyle(.white)
@@ -139,15 +156,16 @@ struct RootView: View {
         })
     }
 
-    /// How many places card `i` is from the middle, the short way round the ring.
+    /// How many places card `i` is from the middle of its level, the short way round that level's ring.
     private func slot(of i: Int) -> Int {
-        let distance = ((i - model.index) % model.count + model.count) % model.count
-        return distance > model.count / 2 ? distance - model.count : distance
+        let count = model.level(of: i).count
+        let distance = ((i - model.middle(ofLevelOf: i)) % count + count) % count
+        return distance > count / 2 ? distance - count : distance
     }
 }
 
 @MainActor
-private func art(for card: ProjectCard?, in model: DeckModel) -> CardArt {
+func art(for card: ProjectCard?, in model: DeckModel) -> CardArt {
     // The Today card had the name "Scheduled". Its art keeps that name, so its colours stay as they were.
     CardArt(name: card?.name ?? "Scheduled", symbol: symbolName(for: card), image: card.flatMap { model.art[$0.name] })
 }
@@ -247,13 +265,17 @@ struct DetailView: View {
         VStack(alignment: .leading, spacing: 14) {
             ScrollViewReader { proxy in
                 ScrollView {
-                    if twoColumns, groups.count > 1 {
-                        HStack(alignment: .top, spacing: 36) {
-                            column(groups[..<split])
-                            column(groups[split...])
+                    VStack(alignment: .leading, spacing: 20) {
+                        // A wide group is above the others, over the whole width: the "Loose ends" of the repositories.
+                        ForEach(groups.filter(\.isWide)) { looseEnds($0) }
+                        if twoColumns, rest.count > 1 {
+                            HStack(alignment: .top, spacing: 36) {
+                                column(rest[..<split])
+                                column(rest[split...])
+                            }
+                        } else {
+                            column(rest[...])
                         }
-                    } else {
-                        column(groups[...])
                     }
                 }
                 .onChange(of: model.row) { _, row in
@@ -268,7 +290,7 @@ struct DetailView: View {
             HStack(spacing: 16) {
                 if allFromClaude, !fromScript { fromClaude }
                 Spacer()
-                Text("← → project     ↑ ↓ choose     ⏎ open     E edit     \(canRun ? "R run again     " : "")T theme     / search     B big board     esc hide")
+                Text("\(model.onProjects ? "⇧↑ cards     ← → project" : "← → card")     ↑ ↓ choose     ⏎ open     E edit     \(canRun ? "R run again     " : "")T theme     / search     B big board     L lightbox     esc hide")
                     .font(.system(size: 14))
                     .opacity(isHero ? 0.6 : 0)
             }
@@ -276,8 +298,12 @@ struct DetailView: View {
         .font(.system(size: 19))
     }
 
+    /// The groups that are not wide: they go in one column, or in two.
+    private var rest: [CardGroup] { groups.filter { !$0.isWide } }
+
     /// The first group of the right column: the left column takes groups until it has half of the lines.
     private var split: Int {
+        let groups = rest
         let total = groups.map(\.lines.count).reduce(0, +)
         var seen = 0
         let half = groups.firstIndex { group in
@@ -285,6 +311,55 @@ struct DetailView: View {
             return seen * 2 >= total
         }
         return min(groups.count - 1, (half ?? 0) + 1)
+    }
+
+    /// The repositories with open work, side by side over the whole width. Each has the old app's git marks:
+    /// a symbol with a colour, and the state in words, so colour is never the only sign. Return opens a terminal there.
+    private func looseEnds(_ group: CardGroup) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(group.title.uppercased()).font(.system(size: 13, weight: .semibold)).tracking(1.5).opacity(0.65)
+            if group.lines.isEmpty {
+                Text(model.looseEndsChecked ? "Nothing. Every repository is clean, and every commit is pushed." : "Reading the repositories…")
+                    .font(.system(size: 15))
+                    .opacity(0.75)
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 10, alignment: .leading)], alignment: .leading, spacing: 4) {
+                ForEach(group.lines) { line in
+                    if case .resource(let resource, _) = line.line {
+                        let row = line.row ?? 0, status = model.git[resource.location]
+                        HStack(spacing: 10) {
+                            Image(systemName: GitMark.symbol(for: status))
+                                .font(.system(size: 22))
+                                .foregroundStyle(GitMark.color(for: status))
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(resource.label).font(.system(size: 17, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                                Text([resource.detail, status?.branch ?? "", GitMark.words(for: status)].filter { !$0.isEmpty }.joined(separator: "  ·  "))
+                                    .font(.system(size: 13))
+                                    .opacity(0.75)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.vertical, 6)
+                        .padding(.horizontal, 10)
+                        .background(.white.opacity(isHero && row == model.row ? 0.2 : 0), in: .rect(cornerRadius: 8))
+                        .contentShape(.rect)
+                        .id("row \(row)")
+                        .onTapGesture {
+                            model.row = row
+                            model.activate()
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(isHero && row == model.row ? [.isButton, .isSelected] : .isButton)
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.white.opacity(0.1), in: .rect(cornerRadius: 14))
     }
 
     private var fromClaude: some View {
@@ -297,7 +372,7 @@ struct DetailView: View {
 
     private func column(_ groups: ArraySlice<CardGroup>) -> some View {
         VStack(alignment: .leading, spacing: 20) {
-            if self.groups.isEmpty { Text("Nothing here yet. Use the gear to add items in Obsidian.").opacity(0.8) }
+            if rest.isEmpty { Text("Nothing here yet. Use the gear to add items in Obsidian.").opacity(0.8) }
             ForEach(groups) { group in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 10) {
@@ -336,7 +411,9 @@ struct LineView: View {
         switch line.line {
         case .resource(let resource, let indent):
             let row = line.row ?? 0
-            RowView(label: inline(resource.label), detail: resource.detail.isEmpty ? nil : inline(resource.detail), kind: resource.kind, showsSymbol: symbols, isSelected: isHero && row == model.row, git: model.git[resource.location])
+            // A task that was finished after the card was made: it stays, crossed out, until the card is made again.
+            let done = DeckModel.taskID(of: resource).map { !model.isOpenTask($0) } ?? false
+            RowView(label: inline(resource.label), detail: done ? AttributedString("Done") : resource.detail.isEmpty ? nil : inline(resource.detail), isDone: done, kind: resource.kind, showsSymbol: symbols, isSelected: isHero && row == model.row, git: model.git[resource.location])
                 .padding(.leading, CGFloat(indent) * 24)
                 // Text, not the bare number: the groups and lines around it already use numbers as their
                 // identity, and the scroll view would go to one of those instead.
@@ -428,6 +505,28 @@ struct LineView: View {
     }
 }
 
+/// Git state as a symbol, a colour and words: the same marks as the old Frequent Finder app.
+enum GitMark {
+    static func symbol(for status: GitStatus?) -> String {
+        guard let status else { return "circle.dashed" }
+        return status.isDirty ? "pencil.circle" : "checkmark.circle"
+    }
+
+    static func color(for status: GitStatus?) -> Color {
+        guard let status else { return .secondary }
+        return status.isDirty ? .orange : .green
+    }
+
+    /// "clean", "3 changed, 2 to push, 1 to pull", ...
+    static func words(for status: GitStatus?) -> String {
+        guard let status else { return "" }
+        var parts = [status.isDirty ? "\(status.changes) changed" : "clean"]
+        if status.ahead > 0 { parts.append("\(status.ahead) to push") }
+        if status.behind > 0 { parts.append("\(status.behind) to pull") }
+        return parts.joined(separator: ", ")
+    }
+}
+
 /// What `ExtendedMarkdown.inline` marks a piece of text with: "mark", "sub" or "sup".
 enum ExtendedStyle: CodableAttributedStringKey, MarkdownDecodableAttributedStringKey {
     typealias Value = String
@@ -482,6 +581,8 @@ struct RowView: View {
     let label: AttributedString
     /// A small line below the label: a headline's source and date, for example.
     let detail: AttributedString?
+    /// A finished task: its words are crossed out and dim.
+    var isDone = false
     let kind: Resource.Kind
     let showsSymbol: Bool
     let isSelected: Bool
@@ -493,6 +594,8 @@ struct RowView: View {
             VStack(alignment: .leading, spacing: 4) {
                 // Three lines, so a headline can be read. The middle goes first: the end of a file name says the most.
                 Text(label).fontWeight(detail == nil ? .regular : .medium).lineLimit(3).truncationMode(.middle)
+                    .strikethrough(isDone)
+                    .opacity(isDone ? 0.5 : 1)
                 if let detail { Text(detail).font(.system(size: 14)).opacity(0.65).lineLimit(1) }
             }
             Spacer()

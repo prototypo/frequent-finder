@@ -445,4 +445,7 @@ private func tempVaults() throws -> Vaults {
     #expect(CardKind.script.minutesToWait(last: now.addingTimeInterval(-300), now: now) == 0)
     #expect(CardKind.prompt.minutesToWait(last: now.addingTimeInterval(-300), now: now) == 25)
     #expect(CardKind.project.minutesToWait(last: now, now: now) == 0)
+    // A prompt card with a finished task on it is out of date: it waits 5 minutes, not 30.
+    #expect(CardKind.prompt.minutesToWait(last: now.addingTimeInterval(-300), now: now, gap: CardKind.staleGap) == 0)
+    #expect(CardKind.prompt.minutesToWait(last: now.addingTimeInterval(-60), now: now, gap: CardKind.staleGap) == 4)
 }

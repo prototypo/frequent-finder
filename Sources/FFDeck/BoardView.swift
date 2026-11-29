@@ -35,6 +35,34 @@ struct BoardTab: View {
 }
 
 /// The sign below a project card with no board: a click, or shift-down, opens the "new board" panel.
+/// The tab below a card of the top level: the project cards are one level down.
+struct LevelTab: View {
+    @Environment(DeckModel.self) private var model
+    let projects: Int
+
+    var body: some View {
+        Button {
+            model.switchLevel()
+        } label: {
+            HStack(spacing: 18) {
+                Label("Projects", systemImage: "square.stack.3d.up")
+                Text("\(projects)").monospacedDigit().opacity(0.7)
+                Spacer(minLength: 0)
+                Text("⇧↓ show").fixedSize()
+            }
+            .font(.system(size: 15))
+            .opacity(0.8)
+            .padding(.horizontal, 22)
+            .frame(maxWidth: .infinity)
+            .frame(height: BoardTab.height)
+            .background(.white.opacity(0.1), in: .rect(bottomLeadingRadius: 14, bottomTrailingRadius: 14))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Show the \(projects) project cards")
+    }
+}
+
 struct NewBoardTab: View {
     @Environment(DeckModel.self) private var model
 

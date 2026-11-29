@@ -544,9 +544,13 @@ public enum CardKind: String, Sendable {
         }
     }
 
+    /// The wait for a prompt card that shows a task that is now finished: the card is out of date, so it may run sooner.
+    public static let staleGap: TimeInterval = 5 * 60
+
     /// The whole minutes to wait before the card may run again, when its last run was at `last`. 0 when it may run now.
-    public func minutesToWait(last: Date?, now: Date = .now) -> Int {
-        guard let gap, let last else { return 0 }
+    /// `gap` is another least time than the kind's own.
+    public func minutesToWait(last: Date?, now: Date = .now, gap: TimeInterval? = nil) -> Int {
+        guard let gap = gap ?? self.gap, let last else { return 0 }
         return max(0, Int(((gap - now.timeIntervalSince(last)) / 60).rounded(.up)))
     }
     /// A note that an AI session wrote, with no owner's note and no prompt.
