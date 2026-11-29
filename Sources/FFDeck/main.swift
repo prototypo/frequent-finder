@@ -152,6 +152,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return true
         }
         let shift = event.modifierFlags.contains(.shift)
+        if model.lightbox != nil {
+            // The Lightbox is open: the arrows choose, Return goes there. L, Esc and every other key close it.
+            switch Int(event.keyCode) {
+            case kVK_LeftArrow: model.moveLightbox(dx: -1, dy: 0)
+            case kVK_RightArrow: model.moveLightbox(dx: 1, dy: 0)
+            case kVK_DownArrow: model.moveLightbox(dx: 0, dy: 1)
+            case kVK_UpArrow: model.moveLightbox(dx: 0, dy: -1)
+            case kVK_Return, kVK_ANSI_KeypadEnter: model.leaveLightbox()
+            default: model.lightbox = nil
+            }
+            return true
+        }
         if model.searchText != nil {
             // The search is open: the arrows choose a task and Return goes to it. Every other key goes to the search field.
             switch Int(event.keyCode) {
@@ -198,6 +210,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             case kVK_ANSI_N: model.startTask()
             // B shows the Big Board, and on the Big Board it goes back.
             case kVK_ANSI_B: model.bigBoard ? model.hideBoard() : model.showBigBoard()
+            case kVK_ANSI_L: model.openLightbox()
             case kVK_ANSI_C: model.openColumnPanel()
             case kVK_ANSI_U: model.openUndelete()
             case kVK_Delete, kVK_ForwardDelete: shift ? model.deleteBoard() : model.deleteTask()
@@ -212,15 +225,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         switch Int(event.keyCode) {
         case kVK_LeftArrow: model.step(-1)
         case kVK_RightArrow: model.step(1)
-        // The Kanban board is "below" its card: shift-down shows it, or offers to make one.
-        case kVK_DownArrow: shift ? (model.board != nil ? model.showBoard() : model.startBoard()) : model.move(1)
-        case kVK_UpArrow: model.move(-1)
+        // Shift-down goes one level down: from the top level to the project cards, and from a project card to its
+        // Kanban board (or it offers to make one). Shift-up goes back up.
+        case kVK_DownArrow:
+            if !shift { model.move(1) } else if !model.onProjects { model.switchLevel() } else if model.board != nil { model.showBoard() } else { model.startBoard() }
+        case kVK_UpArrow: shift ? (model.onProjects ? model.switchLevel() : ()) : model.move(-1)
         case kVK_Return, kVK_ANSI_KeypadEnter: model.activate()
         case kVK_Escape: hide()
         case kVK_ANSI_E: model.edit(model.card)
         case kVK_ANSI_T: model.nextTheme()
         case kVK_ANSI_R: if !event.isARepeat { model.runCard() }
         case kVK_ANSI_B: model.showBigBoard()
+        case kVK_ANSI_L: model.openLightbox()
         // A project whose board was deleted gets it back.
         case kVK_ANSI_U: model.undeleteBoard()
         case kVK_ANSI_Slash, kVK_ANSI_F: model.openSearch()

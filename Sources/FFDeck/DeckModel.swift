@@ -17,16 +17,25 @@ struct CardGroup: Identifiable {
     var title: String
     var fromClaude: Bool
     var lines: [CardLine]
+    /// The group goes over the whole width of the card, above the others: the "Loose ends" of the repositories.
+    var isWide = false
 }
 
 @MainActor @Observable
 final class DeckModel {
+    /// All cards: first the dynamic cards (a prompt, a script or an AI session makes them), then the owner's project cards.
     private(set) var cards: [ProjectCard] = []
     /// 0 is the Today card. Card `n` is `cards[n - 1]`.
     private(set) var index = 0
+    /// What is chosen in the Lightbox. Nil when the Lightbox is not open. See LightboxView.swift.
+    var lightbox: LightboxChoice?
+    /// The card that was in the middle of the other level when the owner left it. See `level(of:)`.
+    private(set) var otherIndex = 0
     /// The chosen row of the middle card.
     var row = 0
     private(set) var git: [String: GitStatus] = [:]
+    /// The git state of every project's repositories was read at least one time. See `looseEnds`.
+    private(set) var looseEndsChecked = false
     /// Pictures from the AI's vault, by card name.
     private(set) var art: [String: CGImage] = [:]
     /// The Kanban boards file, and each card's project id in the old project list, by card name. See DeckBoard.swift.
@@ -93,14 +102,102 @@ final class DeckModel {
     var count: Int { cards.count + 1 }
     var card: ProjectCard? { cards.indices.contains(index - 1) ? cards[index - 1] : nil }
 
+    // The Deck has three levels. The top one has the Today card and the dynamic cards. The project cards are one
+    // level down, and each project's Kanban board is below its card. Left and right stay on one level.
+
+    /// The place of the first project card. The Today card and the dynamic cards are before it.
+    var firstProject: Int { 1 + (cards.firstIndex { $0.human != nil } ?? cards.count) }
+    /// The middle card is a project card.
+    var onProjects: Bool { index >= firstProject }
+    /// The places of the cards on the level of card `i`.
+    func level(of i: Int) -> Range<Int> { i >= firstProject ? firstProject..<count : 0..<firstProject }
+    /// The middle card of the level of card `i`: the middle card itself, or where the owner left the other level.
+    func middle(ofLevelOf i: Int) -> Int {
+        let places = level(of: i)
+        return places.contains(index) ? index : min(max(otherIndex, places.lowerBound), places.upperBound - 1)
+    }
+
     /// A card's sections: its folder, then the owner's note, then the AI's. True marks the AI's.
     /// The card's Kanban board is not a row: the tab below the card shows it.
     private func sections(of card: ProjectCard?) -> [(NoteSection, Bool)] {
         guard let card else { return [] }
         let project = [card.property("path").map { Resource(label: "Project folder", target: $0) }]
             .compactMap { $0 }.map { NoteSection.Line.resource($0, indent: 0) }
-        return (project.isEmpty ? [] : [(NoteSection(title: "Project", lines: project), false)])
-            + (card.human?.sections ?? []).map { ($0, false) } + (card.claude?.sections ?? []).map { ($0, true) }
+        var all: [(NoteSection, Bool)] = []
+        if showsLooseEnds(card) { all.append((NoteSection(title: "Loose ends", lines: looseEnds.map { .resource($0, indent: 0) }), false)) }
+        if !project.isEmpty { all.append((NoteSection(title: "Project", lines: project), false)) }
+        return all + (card.human?.sections ?? []).map { ($0, false) } + (card.claude?.sections ?? []).map { ($0, true) }
+    }
+
+    // MARK: Loose ends
+
+    /// A card with the property `repos: open` shows, at its top, the repositories of all projects that have open work.
+    /// The Deck reads their git state itself, so the list is true now, and no prompt has a part in it.
+    func showsLooseEnds(_ card: ProjectCard?) -> Bool { card?.property("repos") == "open" }
+
+    /// Every repository on a project card, with its project: the project folder, and the things in its note that
+    /// are repositories. A project folder that is no repository gets no git state, so it never shows.
+    private var projectRepos: [(project: String, path: String)] {
+        var seen = Set<String>(), repos: [(project: String, path: String)] = []
+        for card in cards where card.human != nil {
+            var paths: [String] = []
+            if let folder = card.property("path") { paths.append((folder as NSString).expandingTildeInPath) }
+            for note in [card.human, card.claude] {
+                paths += (note?.sections ?? []).flatMap(\.resources).filter { $0.kind == .repo }.map(\.location)
+            }
+            for path in paths where seen.insert(path).inserted { repos.append((card.name, path)) }
+        }
+        return repos
+    }
+
+    /// The repositories with changed files, or with commits that are not pushed. The small line is the project.
+    private var looseEnds: [Resource] {
+        projectRepos.compactMap { project, path in
+            guard let status = git[path], status.isDirty || status.ahead > 0 else { return nil }
+            var resource = Resource(label: (path as NSString).lastPathComponent, target: path)
+            resource.detail = project
+            return resource
+        }
+    }
+
+    /// Reads the git state of every project's repositories, off the main thread, and takes it all in at one time.
+    private func refreshLooseEnds() {
+        let paths = projectRepos.map(\.path)
+        Task {
+            let states = await Task.detached {
+                Dictionary(paths.compactMap { path in Git.isRepository(at: path) ? Git.status(at: path).map { (path, $0) } : nil }, uniquingKeysWith: { first, _ in first })
+            }.value
+            // The list above the chosen row can get longer or shorter: the same row stays chosen.
+            let before = showsLooseEnds(card) ? looseEnds.count : 0
+            git.merge(states) { _, new in new }
+            looseEndsChecked = true
+            let after = showsLooseEnds(card) ? looseEnds.count : 0
+            row = min(max(row + after - before, 0), max(rows.count - 1, 0))
+        }
+    }
+
+    // MARK: Tasks on a prompt card
+
+    /// The id of the task that a row of a prompt card links to. Nil for every other row.
+    static func taskID(of resource: Resource) -> String? {
+        resource.location.hasPrefix("deck://task/") ? String(resource.location.dropFirst("deck://task/".count)) : nil
+    }
+
+    /// True when the task is open on a board now. A card is made at one time, and a task can be finished after that.
+    /// With no boards read yet, nothing is known, and every task counts as open.
+    func isOpenTask(_ id: String) -> Bool {
+        boardsFile.boards.isEmpty || boardsFile.boards.contains { $0.columns.dropLast().contains { $0.tasks.contains { $0.id == id } } }
+    }
+
+    /// The card shows a task that is finished, deleted or moved to Done: the card is out of date.
+    func hasFinishedTasks(_ card: ProjectCard) -> Bool {
+        sections(of: card).flatMap(\.0.resources).compactMap(Self.taskID).contains { !isOpenTask($0) }
+    }
+
+    /// Makes the middle card again when it is a prompt card that shows a finished task. No message when it must wait.
+    func refreshIfStale() {
+        guard let card, running == nil, lightbox == nil, !showsBoard, card.kind(jobs: jobs) == .prompt, hasFinishedTasks(card) else { return }
+        runCard(auto: true)
     }
 
     /// The word for what makes a card, for its corner. The Today card is part of the app.
@@ -126,7 +223,8 @@ final class DeckModel {
     /// Key R. On a prompt card or a script card: makes that card again, now. On the Today card: makes the cards of the
     /// jobs that have none yet. The job script in the app does it, as each morning. A script takes seconds, a prompt
     /// can take minutes. One run at a time.
-    func runCard() {
+    /// `auto` is a run that the Deck starts itself, for a card that is out of date: it shows no message when it must wait.
+    func runCard(auto: Bool = false) {
         guard canRun(card), running == nil else { return }
         guard let script = Bundle.main.url(forResource: "deck-jobs", withExtension: "sh") else {
             error = "No job script in the app. Build the app with scripts/make-app.sh."
@@ -135,16 +233,17 @@ final class DeckModel {
         let vaults = vaults
         // Not over and over: a card waits some minutes after its last run. The card's file tells when a run
         // wrote it, the morning run too, and that still counts after the Deck starts again.
-        func wait(_ name: String, _ kind: CardKind) -> Int {
+        func wait(_ name: String, _ kind: CardKind, gap: TimeInterval? = nil) -> Int {
             let file = vaults.claude.appendingPathComponent("Projects/\(name).md")
             let written = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-            return kind.minutesToWait(last: [written, runStarts[name]].compactMap { $0 }.max())
+            return kind.minutesToWait(last: [written, runStarts[name]].compactMap { $0 }.max(), gap: gap)
         }
         let names: [String]
         if let card {
-            let minutes = wait(card.name, card.kind(jobs: jobs))
+            // A card that shows a finished task is out of date, so it may run sooner.
+            let minutes = wait(card.name, card.kind(jobs: jobs), gap: hasFinishedTasks(card) ? CardKind.staleGap : nil)
             guard minutes == 0 else {
-                error = "\(card.name) is new. You can make it again in \(minutes) \(minutes == 1 ? "minute" : "minutes")."
+                if !auto { error = "\(card.name) is new. You can make it again in \(minutes) \(minutes == 1 ? "minute" : "minutes")." }
                 return
             }
             names = [card.name]
@@ -200,7 +299,7 @@ final class DeckModel {
                 defer { row += 1 }
                 return CardLine(id: id, line: line, row: row)
             }
-            return CardGroup(id: id, title: section.0.title, fromClaude: section.1, lines: lines)
+            return CardGroup(id: id, title: section.0.title, fromClaude: section.1, lines: lines, isWide: id == 0 && showsLooseEnds(card))
         }
     }
 
@@ -238,7 +337,9 @@ final class DeckModel {
         let vaults = vaults
         Task {
             let (new, ids, file, pictures, themes, theme, jobs, scripts) = await Task.detached {
-                let cards = vaults.loadCards()
+                // The dynamic cards first, then the project cards: two levels, each in its own order.
+                let loaded = vaults.loadCards()
+                let cards = loaded.filter { $0.human == nil } + loaded.filter { $0.human != nil }
                 // A broken or missing project list only means no card finds its board by name.
                 let config = (try? ConfigStore().load()) ?? Config()
                 let ids = Dictionary(cards.compactMap { card in card.projectID(in: config).map { (card.name, $0) } }, uniquingKeysWith: { first, _ in first })
@@ -272,6 +373,8 @@ final class DeckModel {
             }
             loadArt()
             refreshGit()
+            // A task that was finished on a board, or with `pmt`, while its prompt card shows.
+            refreshIfStale()
         }
     }
 
@@ -293,13 +396,32 @@ final class DeckModel {
         setTheme(themes[((themes.firstIndex(of: theme ?? "") ?? -1) + 1) % themes.count])
     }
 
-    /// Moves round the ring.
+    /// Moves round the ring of the middle card's level.
     func step(_ by: Int) {
+        let places = level(of: index)
+        go(to: places.lowerBound + ((index - places.lowerBound + by) % places.count + places.count) % places.count)
+    }
+
+    /// Puts card `i` in the middle, on any level.
+    func go(to i: Int) {
+        guard (0..<count).contains(i) else { return }
         error = nil
         hideBoard()
-        index = ((index + by) % count + count) % count
-        row = 0
+        if level(of: i) != level(of: index) { otherIndex = index }
+        index = i
+        // The first chosen row is the card's own first row. The "Loose ends" above it are chosen only when the
+        // owner goes up to them, so no repository looks special.
+        row = min(showsLooseEnds(card) ? looseEnds.count : 0, max(rows.count - 1, 0))
         refreshGit()
+        refreshIfStale()
+    }
+
+    /// Shift-down on the top level, shift-up on the project level: goes to the other level, to the card that was in
+    /// its middle before.
+    func switchLevel() {
+        let places = onProjects ? 0..<firstProject : firstProject..<count
+        guard !places.isEmpty else { return }
+        go(to: min(max(otherIndex, places.lowerBound), places.upperBound - 1))
     }
 
     func move(_ by: Int) {
@@ -309,7 +431,7 @@ final class DeckModel {
 
     /// A click on a side card brings it to the middle.
     func tap(_ i: Int) {
-        if i != index { step(i - index) }
+        if i != index { go(to: i) }
     }
 
     /// Opens the chosen row of the middle card.
@@ -317,6 +439,8 @@ final class DeckModel {
         error = nil
         guard rows.indices.contains(row) else { return }
         let resource = rows[row]
+        // A link to a task in the Deck, on a prompt card: it shows the task on its board. Nothing outside the Deck opens.
+        if let task = Self.taskID(of: resource) { return openTask(task) }
         let fromClaude = groups(of: card).first { $0.lines.contains { $0.row == row } }?.fromClaude ?? false
         open {
             switch resource.kind {
@@ -325,6 +449,22 @@ final class DeckModel {
             default: try Launcher.open(resource.location)
             }
         }
+    }
+
+    /// Shows an open task on its project's board, with the task chosen.
+    func openTask(_ id: String) {
+        guard let board = boardsFile.boards.first(where: { $0.columns.dropLast().contains { $0.tasks.contains { $0.id == id } } }) else {
+            error = "This task is not open on a board now. It is finished, deleted or moved."
+            return
+        }
+        guard let name = projectIDs.first(where: { $0.value == board.project })?.key,
+              let i = cards.firstIndex(where: { $0.name == name }) else {
+            error = "The project of this task has no card in the Deck."
+            return
+        }
+        go(to: i + 1)
+        showBoard()
+        taskSelection = id
     }
 
     func vault(_ fromClaude: Bool) -> URL { fromClaude ? vaults.claude : vaults.human }
@@ -359,6 +499,7 @@ final class DeckModel {
     }
 
     private func refreshGit() {
+        if showsLooseEnds(card) { refreshLooseEnds() }
         for repo in rows where repo.kind == .repo {
             Task { git[repo.location] = await Task.detached { Git.status(at: repo.location) }.value }
         }

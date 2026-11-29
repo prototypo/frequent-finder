@@ -65,7 +65,7 @@ extension DeckModel {
             guard change({ try $0.restoreCard(hit.id) }) else { return }
         }
         closeSearch()
-        step(i + 1 - index)
+        go(to: i + 1)
         showBoard()
         taskSelection = hit.id
     }

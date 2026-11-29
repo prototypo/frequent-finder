@@ -35,12 +35,12 @@ struct CLITests {
         #expect(try pmtNoon("open") == "No open tasks.")
         try pmt("project", "add", "P"); try pmt("board", "create", "P", "To Do", "Doing", "Done")
         try pmt("project", "add", "Q"); try pmt("board", "create", "Q", "To Do", "Done")
-        try pmtNoon("task", "add", "P", "Plain")
-        try pmtNoon("task", "add", "P", "Late", "--due", "2026-11-13", "--column", "Doing")
-        try pmtNoon("task", "add", "Q", "Soon", "--due", "2026-11-15", "--priority", "low")
+        let plain = try pmtNoon("task", "add", "P", "Plain")
+        let late = try pmtNoon("task", "add", "P", "Late", "--due", "2026-11-13", "--column", "Doing")
+        let soon = try pmtNoon("task", "add", "Q", "Soon", "--due", "2026-11-15", "--priority", "low")
         let done = try pmtNoon("task", "add", "Q", "Finished")
         try pmtNoon("task", "done", done)
-        #expect(try pmtNoon("open") == "P\tTo Do\tPlain\t\t\nP\tDoing\tLate\tOverdue · 13 Nov\tHigh\nQ\tTo Do\tSoon\tTomorrow\tMedium")
+        #expect(try pmtNoon("open") == "\(plain)\tP\tTo Do\tPlain\t\t\n\(late)\tP\tDoing\tLate\tOverdue · 13 Nov\tHigh\n\(soon)\tQ\tTo Do\tSoon\tTomorrow\tMedium")
     }
 
     @Test func cliBadDueAndPriority() throws {

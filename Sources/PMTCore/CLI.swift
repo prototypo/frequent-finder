@@ -27,7 +27,7 @@ public enum PMTCLI {
       pmt task restore <id>
       pmt task show <id>
       pmt search <text> [--done] [--json]
-      pmt open                              (every open task: project, column, title, due, priority)
+      pmt open                              (every open task: id, project, column, title, due, priority)
       pmt trash                             (deleted tasks and boards; they stay 30 days)
       pmt help
     Positions (--at, column move) count from 1.
@@ -274,7 +274,7 @@ public enum PMTCLI {
             let lines = f.boards.flatMap { b in
                 b.columns.dropLast().flatMap { col in
                     displayOrder(col.tasks, today: today) { $0 }.map { t in
-                        [projectName(c, b.project), col.name, t.title, t.due.map { dueText($0, today: today) } ?? "",
+                        [t.id, projectName(c, b.project), col.name, t.title, t.due.map { dueText($0, today: today) } ?? "",
                          t.effectivePriority(today: today)?.label ?? ""].joined(separator: "\t")
                     }
                 }
