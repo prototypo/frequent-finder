@@ -179,6 +179,13 @@ struct CardView: View {
                     .lineLimit(1)
                 if card == nil {
                     AgendaView(items: model.agenda)
+                    // A prompt or a script with no card yet: key R makes its card for the first time.
+                    if isHero, !model.newJobs.isEmpty {
+                        Spacer(minLength: 0)
+                        Text("R  make the new \(model.newJobs.count == 1 ? "card" : "cards"): \(model.newJobs.joined(separator: ", "))")
+                            .font(.system(size: 14))
+                            .opacity(0.6)
+                    }
                 } else {
                     // A side card shows its project but takes no clicks: a click there brings it to the middle.
                     DetailView(groups: model.groups(of: card), twoColumns: card?.property("columns") == "2", allFromClaude: card?.human == nil, fromScript: card?.kind(jobs: model.jobs) == .script, canRun: model.canRun(card), isHero: isHero).allowsHitTesting(isHero)

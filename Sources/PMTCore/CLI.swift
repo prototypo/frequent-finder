@@ -27,6 +27,7 @@ public enum PMTCLI {
       pmt task restore <id>
       pmt task show <id>
       pmt search <text> [--done] [--json]
+      pmt open                              (every open task: project, column, title, due, priority)
       pmt trash                             (deleted tasks and boards; they stay 30 days)
       pmt help
     Positions (--at, column move) count from 1.
@@ -265,6 +266,20 @@ public enum PMTCLI {
             }
             if hits.isEmpty { return "No tasks found." }
             return hits.map { "\($0.card.id)\t\(projectName(c, $0.project))\t\(col($0))\t\($0.card.title)" }.joined(separator: "\n")
+
+        case "open":
+            guard a.isEmpty else { throw PMTError.usage(usage) }
+            let f = try store.load(), c = catalog(f)
+            // One line per task that is not done, in the order its board shows it. Empty fields stay, so the columns line up.
+            let lines = f.boards.flatMap { b in
+                b.columns.dropLast().flatMap { col in
+                    displayOrder(col.tasks, today: today) { $0 }.map { t in
+                        [projectName(c, b.project), col.name, t.title, t.due.map { dueText($0, today: today) } ?? "",
+                         t.effectivePriority(today: today)?.label ?? ""].joined(separator: "\t")
+                    }
+                }
+            }
+            return lines.isEmpty ? "No open tasks." : lines.joined(separator: "\n")
 
         default:
             throw PMTError.usage(usage)

@@ -263,13 +263,21 @@ if CommandLine.arguments.contains("--jobs") {
     let job = Process()
     job.executableURL = Bundle.main.url(forResource: "deck-jobs", withExtension: "sh")
     // The script learns from the app where the AI's vault is.
+    // A prompt card can ask for today's calendar. Only this app may read it, so the app gives it to the script in a file.
+    // It never asks here: no person is there at 04:30 to answer.
+    let agenda = MainActor.assumeIsolated {
+        EKEventStore.authorizationStatus(for: .event) == .fullAccess ? writeAgendaFile(agendaItems(from: EKEventStore())) : nil
+    }
     job.environment = ProcessInfo.processInfo.environment
-        .merging(["FF_CLAUDE_VAULT": Vaults.standard.claude.path, "FF_HUMAN_VAULT": Vaults.standard.human.path]) { _, new in new }
+        .merging(["FF_CLAUDE_VAULT": Vaults.standard.claude.path, "FF_HUMAN_VAULT": Vaults.standard.human.path,
+                  "FF_AGENDA": agenda?.path ?? ""]) { _, new in new }
     guard job.executableURL != nil, (try? job.run()) != nil else {
         FileHandle.standardError.write(Data("No deck-jobs.sh in the app. Build the app with scripts/make-app.sh.\n".utf8))
         exit(1)
     }
     job.waitUntilExit()
+    // `exit` does not run a `defer`, so the file goes here.
+    if let agenda { try? FileManager.default.removeItem(at: agenda) }
     exit(job.terminationStatus)
 }
 

@@ -149,6 +149,7 @@ private struct Env {
     #expect(try deck("cards") == "Mine\tyours and Claude\tpaused\nNews\tClaude\tactive")
     #expect(try deck("cards", "--json").contains("\"from\" : \"Claude\""))
     #expect(try deck("jobs") == "News\tprompt")
+    #expect(try deck("repos") == "No repositories on the cards.")
     // A script is a program in the owner's vault that may run. It wins over a prompt with its name.
     let scripts = vaults.human.path + "/Scripts"
     try FileManager.default.createDirectory(atPath: scripts, withIntermediateDirectories: true)

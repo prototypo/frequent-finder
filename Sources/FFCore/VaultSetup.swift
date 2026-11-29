@@ -192,6 +192,8 @@ public enum VaultSetup {
           A job can ask for a first line `picture: word`. The card then gets `Backgrounds/<Card Name>/word.jpg`.
           The owner can have a script with the same name in `Scripts/` of their vault. Then the script makes the card,
           and the note here is not used.
+          A job note can start with the property `data:` and one or more of the names `tasks`, `calendar`, `repos`.
+          The job then gives Claude that data of the owner with the note. Such a job gets no tools, and its card has no links.
 
         \(format)
 

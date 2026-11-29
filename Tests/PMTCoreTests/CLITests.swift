@@ -31,6 +31,18 @@ struct CLITests {
         #expect(try pmtNoon("board", "P") == "To Do\n  \(id)  T  [!! High]\nDone (done)")
     }
 
+    @Test func cliListsEveryOpenTask() throws {
+        #expect(try pmtNoon("open") == "No open tasks.")
+        try pmt("project", "add", "P"); try pmt("board", "create", "P", "To Do", "Doing", "Done")
+        try pmt("project", "add", "Q"); try pmt("board", "create", "Q", "To Do", "Done")
+        try pmtNoon("task", "add", "P", "Plain")
+        try pmtNoon("task", "add", "P", "Late", "--due", "2026-11-13", "--column", "Doing")
+        try pmtNoon("task", "add", "Q", "Soon", "--due", "2026-11-15", "--priority", "low")
+        let done = try pmtNoon("task", "add", "Q", "Finished")
+        try pmtNoon("task", "done", done)
+        #expect(try pmtNoon("open") == "P\tTo Do\tPlain\t\t\nP\tDoing\tLate\tOverdue · 13 Nov\tHigh\nQ\tTo Do\tSoon\tTomorrow\tMedium")
+    }
+
     @Test func cliBadDueAndPriority() throws {
         try pmt("project", "add", "P"); try pmt("board", "create", "P", "To Do", "Done")
         #expect(throws: PMTError.badDue("15/11/2026")) { try pmt("task", "add", "P", "T", "--due", "15/11/2026") }
