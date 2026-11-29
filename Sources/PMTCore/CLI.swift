@@ -27,7 +27,7 @@ public enum PMTCLI {
       pmt search <text> [--done] [--json]
       pmt help
     Positions (--at, column move) count from 1.
-    Data file: ~/.config/openpmtools/boards.json (override with PMT_CONFIG)
+    Data file: Kanban/boards.json in the FF Claude vault (override with PMT_CONFIG)
     """
 
     public static func run(_ argv: [String], store: BoardsStore, ffStore: ConfigStore, now: Date = Date()) throws -> String {

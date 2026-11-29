@@ -112,6 +112,8 @@ final class DeckModel {
         do {
             // A broken projects.json stops here, so the import is not lost for good.
             _ = try await Task.detached { try VaultSetup.run(vaults, config: ConfigStore().load()) }.value
+            // The Kanban boards moved from OpenPMTools' folder to the AI's vault. The first start after that moves the file.
+            _ = try await Task.detached { try BoardsStore.migrate() }.value
         } catch {
             self.error = "\(error)"
         }

@@ -164,6 +164,8 @@ public enum VaultSetup {
           A card with no group in the current theme has drawn art.
         - `Backgrounds/<Theme Name>/`: the picture files (`.jpg`, `.png`, `.heic`, `.webp`). Use only pictures
           the owner may use.
+        - `Kanban/boards.json`: the Kanban boards of all projects. The Deck and the `pmt` command write it.
+          Do not edit it by hand: use `pmt help` to see how to read and change tasks.
         - `Scheduled/<Card Name>.md`: a job. The note is questions in plain words. `scripts/deck-jobs.sh` runs
           every job each morning and replaces `Projects/<Card Name>.md` with the answer, so do not edit that card.
           A job can ask for a first line `picture: word`. The card then gets `Backgrounds/<Card Name>/word.jpg`.

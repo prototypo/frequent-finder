@@ -11,13 +11,42 @@ public struct BoardsStore: Sendable {
         self.device = device
     }
 
-    /// `$PMT_CONFIG` if set, else `~/.config/openpmtools/boards.json`.
+    /// `$PMT_CONFIG` if set, else `Kanban/boards.json` in the AI's vault. See `Vaults.standard` for where that is.
     public static var defaultURL: URL {
         if let path = ProcessInfo.processInfo.environment["PMT_CONFIG"] {
             return URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
         }
-        return FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config/openpmtools/boards.json")
+        return Vaults.standard.claude.appendingPathComponent("Kanban/boards.json")
+    }
+
+    /// Where OpenPMTools kept the boards, before they moved to the vault.
+    public static var oldURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/openpmtools/boards.json")
+    }
+
+    /// The name the old file gets after the move. It stays in its folder as a copy that nothing reads.
+    public static let movedName = "boards-moved-to-the-vault.json"
+
+    /// Moves the boards from the old place to the vault, one time. True when it moved them.
+    /// It does nothing when `$PMT_CONFIG` names the file, when the vault has boards already, when there is no
+    /// old file, or when the vault's folder is not there yet. A file that cannot be read is not moved.
+    /// The copy is checked against the old file before the old file gets its new name.
+    @discardableResult
+    public static func migrate(from old: URL = oldURL, to new: URL = defaultURL,
+                               environment: [String: String] = ProcessInfo.processInfo.environment) throws -> Bool {
+        let fm = FileManager.default
+        guard environment["PMT_CONFIG"] == nil, !fm.fileExists(atPath: new.path), fm.fileExists(atPath: old.path),
+              fm.fileExists(atPath: new.deletingLastPathComponent().deletingLastPathComponent().path) else { return false }
+        let before = try BoardsStore(url: old).load()
+        try fm.createDirectory(at: new.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try fm.copyItem(at: old, to: new)
+        guard (try? BoardsStore(url: new).load()) == before else {
+            try? fm.removeItem(at: new)
+            throw PMTError.badConfig("\(new.path): the copy is not the same as \(old.path)")
+        }
+        // The move is done when the copy is good. A name that is taken leaves the old file as it is.
+        try? fm.moveItem(at: old, to: old.deletingLastPathComponent().appendingPathComponent(movedName))
+        return true
     }
 
     /// A missing file is empty. A file that cannot be parsed throws `PMTError.badConfig`.
