@@ -8,6 +8,8 @@ struct LightboxChoice: Equatable {
     var board = false
     /// The project's terminal. `board` is true too: the terminal is below the board.
     var terminal = false
+    /// The web card that the owner made from the project's links.
+    var links = false
 }
 
 extension DeckModel {
@@ -15,37 +17,42 @@ extension DeckModel {
     func openLightbox() {
         error = nil
         leavePage()
-        lightbox = LightboxChoice(index: index, board: showsBoard && !bigBoard, terminal: showsTerminal)
+        lightbox = LightboxChoice(index: index, board: showsBoard && !bigBoard, terminal: showsTerminal, links: showsLinks)
     }
 
-    /// The arrows in the Lightbox. Left and right stay on one level. Up and down change the level:
-    /// a card of the top level, a project card, that project's board, that project's terminal.
+    /// What the Lightbox shows for the card at place `i`, from the top down: the card, then for a project its
+    /// Kanban board, its terminal, and the web card of its links, each only when it is there.
+    private func lightboxStack(_ i: Int) -> [LightboxChoice] {
+        var stack = [LightboxChoice(index: i)]
+        guard i > 0 else { return stack }
+        let card = cards[i - 1]
+        if board(of: card) != nil {
+            stack.append(LightboxChoice(index: i, board: true))
+            if openTerminals.contains(card.name) { stack.append(LightboxChoice(index: i, board: true, terminal: true)) }
+        }
+        if linkTabs[card.name] != nil { stack.append(LightboxChoice(index: i, links: true)) }
+        return stack
+    }
+
+    /// The arrows in the Lightbox. Left and right stay on one level, and stop only where that level has something.
+    /// Up and down go through what one card has: a card of the top level, then a project card and what is under it.
     func moveLightbox(dx: Int, dy: Int) {
         guard var choice = lightbox else { return }
-        func hasBoard(_ i: Int) -> Bool { i > 0 && board(of: cards[i - 1]) != nil }
-        func hasTerminal(_ i: Int) -> Bool { hasBoard(i) && openTerminals.contains(cards[i - 1].name) }
         if dx != 0 {
-            let places = level(of: choice.index)
+            let places = level(of: choice.index), start = choice.index
             repeat {
                 choice.index = places.lowerBound + ((choice.index - places.lowerBound + dx) % places.count + places.count) % places.count
-                // On the level of the boards, a project with no board is not a place to stop. The same for the terminals.
-            } while (choice.terminal ? !hasTerminal(choice.index) : choice.board && !hasBoard(choice.index)) && choice.index != lightbox?.index
-        } else if dy > 0 {
-            if choice.index < firstProject {
-                guard firstProject < count else { return }
-                choice.index = middle(ofLevelOf: firstProject)
-            } else if !choice.board {
-                choice.board = hasBoard(choice.index)
-            } else if hasTerminal(choice.index) {
-                choice.terminal = true
-            }
-        } else if dy < 0 {
-            if choice.terminal {
-                choice.terminal = false
-            } else if choice.board {
-                choice.board = false
-            } else if choice.index >= firstProject {
-                choice.index = middle(ofLevelOf: 0)
+            } while !lightboxStack(choice.index).contains(choice) && choice.index != start
+        } else {
+            let stack = lightboxStack(choice.index), place = stack.firstIndex(of: choice) ?? 0
+            if dy > 0, place + 1 < stack.count {
+                choice = stack[place + 1]
+            } else if dy < 0, place > 0 {
+                choice = stack[place - 1]
+            } else if dy > 0, choice.index < firstProject, firstProject < count {
+                choice = LightboxChoice(index: middle(ofLevelOf: firstProject))
+            } else if dy < 0, choice.index >= firstProject {
+                choice = LightboxChoice(index: middle(ofLevelOf: 0))
             }
         }
         lightbox = choice
@@ -58,6 +65,10 @@ extension DeckModel {
         go(to: choice.index)
         if choice.board { showBoard() }
         if choice.terminal { showTerminal() }
+        if choice.links, let card, linkTabs[card.name] != nil {
+            showsLinks = true
+            loadWebPage()
+        }
     }
 }
 
@@ -75,13 +86,14 @@ struct LightboxView: View {
                         ForEach(0..<model.firstProject, id: \.self) { tile($0) }
                     }
                     if model.firstProject < model.count {
-                        heading("Projects, with the Kanban board and the terminal of each").padding(.top, 14)
+                        heading("Projects, with the Kanban board, the terminal and the open links of each").padding(.top, 14)
                         LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {
                             ForEach(model.firstProject..<model.count, id: \.self) { i in
                                 VStack(spacing: 3) {
                                     tile(i)
                                     boardTile(i)
                                     terminalTile(i)
+                                    linksTile(i)
                                 }
                             }
                         }
@@ -166,6 +178,35 @@ struct LightboxView: View {
             .accessibilityAddTraits(chosen ? .isSelected : [])
         } else {
             Text("No board").font(.system(size: 11)).opacity(0.35).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10).frame(height: 40)
+        }
+    }
+
+    /// The web card of a project's links, when the owner opened one. A project with none has no tile.
+    @ViewBuilder
+    private func linksTile(_ i: Int) -> some View {
+        let card = model.cards[i - 1]
+        if let tabs = model.linkTabs[card.name] {
+            let choice = LightboxChoice(index: i, links: true)
+            let chosen = model.lightbox == choice
+            Button {
+                model.leaveLightbox(to: choice)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "globe").accessibilityHidden(true)
+                    Text(tabs.count == 1 ? "Links  ·  1 page" : "Links  ·  \(tabs.count) pages")
+                    Spacer(minLength: 0)
+                }
+                .font(.system(size: 11))
+                .padding(.horizontal, 10)
+                .frame(maxWidth: .infinity)
+                .frame(height: 26)
+                .background(Color(white: 0.1), in: .rect(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.white, lineWidth: chosen ? 3 : 0))
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Links of \(card.name), as web pages")
+            .accessibilityAddTraits(chosen ? .isSelected : [])
         }
     }
 

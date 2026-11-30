@@ -136,7 +136,8 @@ public struct Vaults: Equatable, Sendable {
         return changed.sorted()
     }
 
-    /// One card per project name, the two vaults merged, without completed projects.
+    /// One card per project name, the two vaults merged, without completed projects. Then the web cards: the notes
+    /// in `Web/` of the owner's vault. A web card with the name of another card is left out: a name is one card.
     /// Sorted by the `order` property, then by name. Reads files, so call off the main thread.
     public func loadCards() -> [ProjectCard] {
         var cards: [String: ProjectCard] = [:]
@@ -150,6 +151,12 @@ public struct Vaults: Equatable, Sendable {
                 if isHuman { card.human = note } else { card.claude = note }
                 cards[name.lowercased()] = card
             }
+        }
+        let pages = (try? FileManager.default.contentsOfDirectory(at: human.appendingPathComponent("Web"), includingPropertiesForKeys: nil)) ?? []
+        for file in pages where file.pathExtension == "md" {
+            let name = file.deletingPathExtension().lastPathComponent
+            guard cards[name.lowercased()] == nil, let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
+            cards[name.lowercased()] = ProjectCard(name: name, human: ProjectNote(markdown: text), isWeb: true)
         }
         func order(_ card: ProjectCard) -> Int { card.property("order").flatMap { Int($0) } ?? .max }
         return cards.values.filter { $0.property("status") != "completed" }.sorted {
@@ -532,26 +539,29 @@ public struct ProjectCard: Identifiable, Equatable, Sendable {
     public var name: String
     public var human: ProjectNote?
     public var claude: ProjectNote?
+    /// The owner's note is in `Web/`, not in `Projects/`: the card shows web pages. See `webTabs`.
+    public var isWeb = false
     public var id: String { name }
 
-    public init(name: String, human: ProjectNote? = nil, claude: ProjectNote? = nil) {
+    public init(name: String, human: ProjectNote? = nil, claude: ProjectNote? = nil, isWeb: Bool = false) {
         self.name = name
         self.human = human
         self.claude = claude
+        self.isWeb = isWeb
     }
 
     /// The owner's value, else the AI's.
     public func property(_ key: String) -> String? { human?.properties[key] ?? claude?.properties[key] }
 
-    /// The card is a project of the owner's: their note makes it, and it is not a web card.
+    /// The card is a project of the owner's: their note in `Projects/` makes it.
     /// The top level of the Deck has every other card.
-    public var isProject: Bool { human != nil && human?.properties["web"] == nil }
+    public var isProject: Bool { human != nil && !isWeb }
 
-    /// The page of a web card: the `web` property of the owner's note, an https address.
-    /// Only the owner's note counts, so an AI session cannot make the Deck load a page. Nil when the card is no web
-    /// card, or when the address is not an https address.
+    /// The first page of a web card: the `web` property of its note, an https address.
+    /// A web card is a note in `Web/` of the owner's vault only, so an AI session cannot make the Deck load a page.
+    /// Nil when the card is no web card, or when the address is not an https address.
     public var webAddress: URL? {
-        guard let text = human?.properties["web"]?.trimmingCharacters(in: .whitespaces), let url = URL(string: text),
+        guard isWeb, let text = human?.properties["web"]?.trimmingCharacters(in: .whitespaces), let url = URL(string: text),
               url.scheme?.lowercased() == "https", url.host?.isEmpty == false else { return nil }
         return url
     }
@@ -560,7 +570,7 @@ public struct ProjectCard: Identifiable, Equatable, Sendable {
     /// item of the owner's note that is one link to an https address: the link's words are the tab's name.
     /// An address is a tab one time only. Empty when the card is no web card, or has no https address at all.
     public var webTabs: [WebTab] {
-        guard let human, human.properties["web"] != nil else { return [] }
+        guard isWeb, let human else { return [] }
         var tabs: [WebTab] = []
         if let first = webAddress {
             let host = first.host ?? ""
@@ -577,7 +587,7 @@ public struct ProjectCard: Identifiable, Equatable, Sendable {
     /// What makes the card. The job that wrote the card says it in the `type` property.
     /// `jobs` are the names of the prompt notes in `Scheduled/`: a card from before that property is found by its name.
     public func kind(jobs: [String]) -> CardKind {
-        if human != nil { return isProject ? .project : .web }
+        if human != nil { return isWeb ? .web : .project }
         if let kind = claude?.properties["type"].flatMap({ CardKind(rawValue: $0.capitalized) }), kind != .project { return kind }
         return jobs.contains { $0.caseInsensitiveCompare(name) == .orderedSame } ? .prompt : .claude
     }
@@ -587,6 +597,11 @@ public struct ProjectCard: Identifiable, Equatable, Sendable {
 public struct WebTab: Equatable, Sendable {
     public var name: String
     public var address: URL
+
+    public init(name: String, address: URL) {
+        self.name = name
+        self.address = address
+    }
 }
 
 /// What makes a card. The raw value is the word the Deck shows in the card's corner.
@@ -597,7 +612,7 @@ public enum CardKind: String, Sendable {
     case prompt = "Prompt"
     /// A program in `Scripts/` of the owner's vault: the daily job runs it, and what it prints is the card.
     case script = "Script"
-    /// The owner's note with a `web` property: the card shows that web page.
+    /// A note in `Web/` of the owner's vault: the card shows web pages.
     case web = "Web"
 
     /// The least time between two runs of a card by hand, in seconds. Nil for a card that nothing runs.

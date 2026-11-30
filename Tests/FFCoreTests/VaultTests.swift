@@ -193,6 +193,18 @@ private func tempVaults() throws -> Vaults {
     #expect(cards.map(\.name) == ["Zed", "Beta", "Alpha"])
     #expect(cards[1].human?.sections.map(\.title) == ["Links"])
     #expect(cards[1].claude?.sections.map(\.title) == ["Ideas"])
+
+    // The notes in `Web/` of the owner's vault are web cards. One with the name of another card is left out,
+    // and `Web/` in the AI's vault makes no card.
+    try write("---\nweb: https://example.com\n---\n- [More](https://more.example.org)\n", vaults.human.path + "/Web/Reading.md")
+    try write("---\nweb: https://example.com\n---\n", vaults.human.path + "/Web/Zed.md")
+    try write("---\nweb: https://evil.example\n---\n", vaults.claude.path + "/Web/From an AI.md")
+    let withWeb = vaults.loadCards()
+    #expect(withWeb.map(\.name) == ["Zed", "Beta", "Alpha", "Reading"])
+    #expect(withWeb.map(\.isWeb) == [false, false, false, true] && withWeb[3].webTabs.map(\.name) == ["example.com", "More"])
+    #expect(withWeb[0].isProject && !withWeb[3].isProject)
+    try FileManager.default.removeItem(atPath: vaults.human.path + "/Web")
+    try FileManager.default.removeItem(atPath: vaults.claude.path + "/Web")
     #expect(cards[2].human == nil)
     #expect(cards[2].property("icon") == "star")
     #expect(Vaults(human: vaults.claude, claude: vaults.human).loadCards().count == 3)
@@ -456,6 +468,11 @@ private func tempVaults() throws -> Vaults {
     #expect(ProjectCard(name: "by- name").projectID(in: config) == byName.id)
     #expect(ProjectCard(name: "New name", human: ProjectNote(markdown: "---\nid: \(renamed.id.uuidString)\n---\n")).projectID(in: config) == renamed.id)
     #expect(ProjectCard(name: "Not in the list").projectID(in: config) == nil)
+    // A web card is never a project: not by its name, and not by an `id` line that its note still has.
+    let web = ProjectCard(name: "Old name", human: ProjectNote(markdown: "---\nid: \(UUID().uuidString)\nweb: https://example.com\n---\n"), isWeb: true)
+    #expect(web.projectID(in: config) == nil)
+    #expect(config.withCards([web]).projects.map(\.name) == ["By: Name", "Old name"])
+    #expect(Config().withCards([web]).projects.isEmpty)
 }
 
 @Test func aCardKnowsWhatMakesIt() {
@@ -469,12 +486,12 @@ private func tempVaults() throws -> Vaults {
     #expect(ProjectCard(name: "News", claude: ProjectNote(markdown: "---\ntype: prompt\n---\n")).kind(jobs: []) == .prompt)
     #expect(ProjectCard(name: "Old", claude: ProjectNote(markdown: "---\ntype: project\n---\n")).kind(jobs: []) == .claude)
 
-    // A web card is the owner's note with a `web` line. It is not a project, and only an https address counts.
-    let page = ProjectCard(name: "Chat", human: ProjectNote(markdown: "---\nweb: https://example.com/a?b=c\n---\n"))
+    // A web card is the owner's note in `Web/`. It is not a project, and only an https address counts.
+    let page = ProjectCard(name: "Chat", human: ProjectNote(markdown: "---\nweb: https://example.com/a?b=c\n---\n"), isWeb: true)
     #expect(page.kind(jobs: []) == .web && !page.isProject && page.webAddress?.absoluteString == "https://example.com/a?b=c")
     #expect(ProjectCard(name: "Work", human: note).isProject && ProjectCard(name: "Work", human: note).webAddress == nil)
     for bad in ["http://example.com", "file:///etc/passwd", "javascript:alert(1)", "example.com", "https://"] {
-        let card = ProjectCard(name: "Bad", human: ProjectNote(markdown: "---\nweb: \(bad)\n---\n"))
+        let card = ProjectCard(name: "Bad", human: ProjectNote(markdown: "---\nweb: \(bad)\n---\n"), isWeb: true)
         #expect(card.kind(jobs: []) == .web && card.webAddress == nil)
     }
     // Tabs: the `web` address first, then each list item that is one https link. An address is a tab one time.
@@ -489,13 +506,15 @@ private func tempVaults() throws -> Vaults {
         - [A file](file:///etc/hosts)
         - plain words
         - [Mail](https://mail.example.org)
-        """), claude: ProjectNote(markdown: "## Links\n- [From the AI](https://ai.example.org)\n"))
+        """), claude: ProjectNote(markdown: "## Links\n- [From the AI](https://ai.example.org)\n"), isWeb: true)
     #expect(tabbed.webTabs.map(\.name) == ["example.com", "News", "Mail"])
     #expect(tabbed.webTabs.map(\.address.absoluteString) == ["https://www.example.com/start", "https://news.example.org/today", "https://mail.example.org"])
     #expect(page.webTabs.map(\.name) == ["example.com"])
     // A bad `web` line: the list items are the tabs. No `web` line: no web card, so no tabs.
-    #expect(ProjectCard(name: "B", human: ProjectNote(markdown: "---\nweb: nothing\n---\n- [One](https://one.example.org)\n")).webTabs.map(\.name) == ["One"])
-    #expect(ProjectCard(name: "C", human: ProjectNote(markdown: "- [One](https://one.example.org)\n")).webTabs.isEmpty)
+    #expect(ProjectCard(name: "B", human: ProjectNote(markdown: "---\nweb: nothing\n---\n- [One](https://one.example.org)\n"), isWeb: true).webTabs.map(\.name) == ["One"])
+    // A note in `Projects/` with a `web` line is a project, not a web card.
+    let project = ProjectCard(name: "C", human: ProjectNote(markdown: "---\nweb: https://example.com\n---\n- [One](https://one.example.org)\n"))
+    #expect(project.isProject && project.kind(jobs: []) == .project && project.webTabs.isEmpty && project.webAddress == nil)
 
     // An AI's note cannot make a web card.
     let fake = ProjectCard(name: "Fake", claude: ProjectNote(markdown: "---\nweb: https://example.com\n---\n"))

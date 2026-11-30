@@ -30,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.contentView = NSHostingView(rootView: RootView().environment(model))
 
         model.hide = { [weak self] in self?.hide() }
+        installEditMenu()
         NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel, .leftMouseDown]) { [weak self] event in
             self?.handle(event) == true ? nil : event
         }
@@ -96,7 +97,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return false
     }
 
-    func windowDidResignKey(_ notification: Notification) { hide() }
+    /// The Deck hides when another window takes the keys. Not while macOS shows its Passwords window for a web
+    /// page: the owner must see the page that the login goes into.
+    func windowDidResignKey(_ notification: Notification) {
+        if !waitsForPasswords { hide() }
+    }
+
+    /// The Passwords window is gone and the Deck has the keys again: they go back to the page.
+    func windowDidBecomeKey(_ notification: Notification) {
+        guard waitsForPasswords else { return }
+        waitsForPasswords = false
+        model.usePage()
+    }
+
+    /// The Deck is the active app again after the Passwords window: its window takes the keys again.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        if waitsForPasswords, panel.isVisible { panel.makeKey() }
+    }
+
+    /// macOS shows its Passwords window for a web page now. See `fillPassword`.
+    private var waitsForPasswords = false
 
     func toggle() { panel.isVisible ? hide() : show() }
 
@@ -115,8 +135,93 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if NSApp.isActive { NSApp.hide(nil) }
     }
 
+    /// Gives the app an Edit menu. No one sees it: the Deck has no menu bar. But macOS adds its own items to an
+    /// Edit menu, and one of them is "AutoFill > Passwords…", which fills a login from the Passwords app.
+    private func installEditMenu() {
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let main = NSMenu()
+        let app = NSMenuItem()
+        app.submenu = NSMenu(title: "Frequent Finder Deck")
+        main.addItem(app)
+        let item = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
+        item.submenu = edit
+        main.addItem(item)
+        NSApp.mainMenu = main
+    }
+
+    /// The menu item "AutoFill > Passwords…" that macOS added to the Edit menu. Nil on a macOS that has none.
+    /// The item is the system's own. It is found by the name of its action, because its title is in the owner's language.
+    var passwordsItem: (menu: NSMenu, index: Int)? {
+        for menu in NSApp.mainMenu?.items.compactMap(\.submenu) ?? [] {
+            for sub in menu.items.compactMap(\.submenu) {
+                if let index = sub.items.firstIndex(where: { $0.action.map { NSStringFromSelector($0).contains("Passwords") } == true }) { return (sub, index) }
+            }
+        }
+        return nil
+    }
+
+    /// A script for a web page. It puts the cursor in the page's password field, and says what it found.
+    /// "password": the cursor is now in a password field. "frame": the login is in a frame that this script cannot
+    /// look into, so the cursor stays where the owner put it. "none": the page shows no password field.
+    static let passwordFieldScript = """
+        (() => {
+            const active = document.activeElement;
+            if (active && active.tagName === 'INPUT' && active.type === 'password') return 'password';
+            const field = [...document.querySelectorAll('input[type=password]')].find(e => e.offsetParent !== null && !e.disabled && !e.readOnly);
+            if (field) { field.focus(); return 'password'; }
+            return active && active.tagName === 'IFRAME' ? 'frame' : 'none';
+        })()
+        """
+
+    /// Command-backslash in a web page: asks macOS for its Passwords window. macOS asks for Touch ID or the login
+    /// password, and types the password that the owner chooses where the cursor is. The Deck never sees a password.
+    /// macOS does not know which field of a web page is for the password. So the Deck first puts the cursor in the
+    /// page's password field. With no such field it stops: a password must not go into a field that shows its text.
+    private func fillPassword() {
+        guard let item = passwordsItem, let page = model.shownPage?.view else {
+            model.error = "This macOS has no AutoFill for passwords."
+            return
+        }
+        page.evaluateJavaScript(Self.passwordFieldScript) { [weak self] result, _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                guard (result as? String) != "none" else {
+                    self.model.error = "This page shows no password field now. Type your user name first. Then press ⌘\\ again."
+                    return
+                }
+                self.model.error = nil
+                // macOS shows its Passwords window only for the active app, with the page's window as the key window.
+                // That window takes the keys for a time: the Deck stays open, and gets the keys back after.
+                self.waitsForPasswords = true
+                self.model.activateForPage()
+                self.panel.makeKey()
+                DispatchQueue.main.async { item.menu.performActionForItem(at: item.index) }
+                // The owner can close the Passwords window with a click in another app. Then the Deck hides again as it did.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 120) { [weak self] in self?.waitsForPasswords = false }
+            }
+        }
+    }
+
     /// The keys 1 to 9, for the tabs of a terminal and of a web card.
     private static let digits = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9]
+
+    /// Makes `pageHasKeys` say what is true: the web page that shows has the cursor, or it does not.
+    /// The window's first responder is the page's view when the owner types in the page.
+    private func syncPageKeys() {
+        let page = model.shownPage?.view
+        let responder = panel.firstResponder as? NSView
+        let has = page.map { page in responder.map { $0 === page || $0.isDescendant(of: page) } ?? false } ?? false
+        guard has != model.pageHasKeys else { return }
+        model.pageHasKeys = has
+        if has { model.activateForPage() }
+    }
 
     /// The first Command-Q with a terminal open was pressed: the next one quits.
     private var quitAsked = false
@@ -126,9 +231,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if event.type == .leftMouseDown {
             // A click in a web card's page gives the keys to the page. A click in another place gives them back.
             // The click itself goes on to what is under it.
-            let page = model.webPage(of: model.card)?.view
+            let page = model.shownPage?.view
             let inPage = page.map { page in panel.contentView?.hitTest(event.locationInWindow)?.isDescendant(of: page) == true } ?? false
-            if inPage { model.pageHasKeys = true } else { model.leavePage() }
+            if !inPage { model.leavePage() }
+            // After the click, the window knows what has the cursor. That is the truth; the test above can be wrong.
+            DispatchQueue.main.async { [weak self] in self?.syncPageKeys() }
             return false
         }
         if event.type == .scrollWheel {
@@ -143,6 +250,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             return true
         }
+        // A key press: first make sure the Deck knows if a web page has the cursor. If the Deck did not know, it took
+        // the letters that are its own keys, such as L, away from the page.
+        syncPageKeys()
         let modifiers = event.modifierFlags.intersection([.command, .option, .control])
         if modifiers == .command, event.keyCode == kVK_ANSI_Q {
             // A terminal can have work in it that ends with the Deck: the first Command-Q only asks.
@@ -156,21 +266,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if model.pageHasKeys {
             // A web page takes every key, Esc too. Command-Esc comes out: the Deck's own keys work again.
             guard modifiers == .command else { return false }
-            let page = model.webPage(of: model.card)?.view
+            let page = model.shownPage?.view
             // The Deck has no Edit menu, so it sends these to the page itself.
             let edits: [Int: Selector] = [kVK_ANSI_V: #selector(NSText.paste(_:)), kVK_ANSI_C: #selector(NSText.copy(_:)),
                                           kVK_ANSI_X: #selector(NSText.cut(_:)), kVK_ANSI_A: #selector(NSText.selectAll(_:))]
             switch Int(event.keyCode) {
             case kVK_Escape: model.leavePage()
+            case kVK_ANSI_Backslash: fillPassword()
             case kVK_ANSI_R: page?.reload()
             // With shift: the tab before, the next tab.
             case kVK_ANSI_LeftBracket: if event.modifierFlags.contains(.shift) { model.stepWebTab(-1) } else { page?.goBack() }
             case kVK_ANSI_RightBracket: if event.modifierFlags.contains(.shift) { model.stepWebTab(1) } else { page?.goForward() }
             case let key where Self.digits.contains(key): model.chooseWebTab(Self.digits.firstIndex(of: key) ?? 0)
+            // The link card of a project: Command-W closes the tab, with shift the whole card.
+            case kVK_ANSI_W where model.showsLinks: event.modifierFlags.contains(.shift) ? model.closeLinks() : model.closeLinkTab()
             case kVK_ANSI_Z: page?.undoManager.map { event.modifierFlags.contains(.shift) ? $0.redo() : $0.undo() }
             case let key where edits[key] != nil: return NSApp.sendAction(edits[key]!, to: nil, from: nil)
             default: return false
             }
+            return true
+        }
+        if model.showsLinks, modifiers == .command, event.keyCode == kVK_ANSI_W {
+            // The same when the Deck has the keys.
+            event.modifierFlags.contains(.shift) ? model.closeLinks() : model.closeLinkTab()
             return true
         }
         if model.showsTerminal {
@@ -227,6 +345,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             case kVK_UpArrow: model.moveLightbox(dx: 0, dy: -1)
             case kVK_Return, kVK_ANSI_KeypadEnter: model.leaveLightbox()
             default: model.lightbox = nil
+            }
+            return true
+        }
+        if model.showsLinks {
+            // The link card of a project shows, and the Deck has the keys. Return gives them to the page.
+            switch Int(event.keyCode) {
+            case kVK_Return, kVK_ANSI_KeypadEnter: model.usePage()
+            case kVK_Escape: model.hideLinks()
+            case kVK_UpArrow where shift: model.hideLinks()
+            case kVK_ANSI_L: model.openLightbox()
+            case let key where Self.digits.contains(key): model.chooseWebTab(Self.digits.firstIndex(of: key) ?? 0)
+            default: return false
             }
             return true
         }
@@ -304,6 +434,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case kVK_ANSI_R: if !event.isARepeat { model.runCard() }
         case kVK_ANSI_B: model.showBigBoard()
         case kVK_ANSI_L: model.openLightbox()
+        // On a project card: Space marks a web link, W opens the marked links or the chosen one in the Deck, and
+        // shift-W opens all of the card's web links.
+        case kVK_Space: model.markLink()
+        case kVK_ANSI_W: model.openLinks(all: shift)
         // On a web card, a number shows that tab.
         case let key where Self.digits.contains(key) && model.card?.kind(jobs: model.jobs) == .web:
             model.chooseWebTab(Self.digits.firstIndex(of: key) ?? 0)

@@ -37,11 +37,11 @@ struct RootView: View {
                             .shadow(color: .black.opacity(0.5), radius: 40, x: 16, y: 30)
                             .saturation(slot == 0 ? 1 : 0.86)
                             .brightness(slot == 0 ? 0 : -0.18)
-                            .opacity(model.showsBoard || level != 0 ? 0 : slot == 0 ? 1 : abs(slot) == 1 ? 0.7 : 0)
+                            .opacity(model.showsBoard || model.showsLinks || level != 0 ? 0 : slot == 0 ? 1 : abs(slot) == 1 ? 0.7 : 0)
                             .scaleEffect(slot == 0 ? 1 : 0.8)
                             .rotation3DEffect(.degrees(Double(-4 * slot)), axis: (0, 1, 0))
                             // The cards go up and out when the board comes up from below.
-                            .offset(x: CGFloat(slot) * width * 0.42, y: level != 0 ? CGFloat(level) * height * 0.6 : model.showsBoard ? -height * 0.5 : 0)
+                            .offset(x: CGFloat(slot) * width * 0.42, y: level != 0 ? CGFloat(level) * height * 0.6 : model.showsBoard || model.showsLinks ? -height * 0.5 : 0)
                             .zIndex(slot == 0 ? 1 : 0)
                             .allowsHitTesting(level == 0)
                             .onTapGesture { model.tap(i) }
@@ -53,16 +53,25 @@ struct RootView: View {
                 .gesture(DragGesture(minimumDistance: 40).onEnded { drag in
                     if abs(drag.translation.width) > 52 { model.step(drag.translation.width < 0 ? 1 : -1) }
                 })
-                // The cards are out of sight while the board shows; they must not take the mouse.
-                .allowsHitTesting(!model.showsBoard)
+                // The cards are out of sight while the board or the link card shows; they must not take the mouse.
+                .allowsHitTesting(!model.showsBoard && !model.showsLinks)
+                if model.showsLinks, let name = model.card?.name, let tabs = model.linkTabs[name] {
+                    // The web card that the owner made from this project's links comes up in place of the cards.
+                    LinkCard(name: name, tabs: tabs)
+                        .frame(width: width * 0.86, height: height * 0.8)
+                        .clipShape(.rect(cornerRadius: 16))
+                        .shadow(color: .black.opacity(0.5), radius: 40, x: 16, y: 30)
+                        .zIndex(3)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
                 if let board = model.board {
                     // A tab below the middle card: the card's Kanban board is "under" it.
                     let columns = model.columns(of: board)
                     BoardTab(columns: columns)
                         .frame(width: width * 0.5)
                         .offset(y: height * 0.37 + BoardTab.height / 2)
-                        .opacity(model.showsBoard ? 0 : 1)
-                        .allowsHitTesting(!model.showsBoard)
+                        .opacity(model.showsBoard || model.showsLinks ? 0 : 1)
+                        .allowsHitTesting(!model.showsBoard && !model.showsLinks)
                         .id(model.index)
                         .transition(.opacity)
                     // The board itself waits below the screen and comes up in place of the cards.
@@ -161,6 +170,7 @@ struct RootView: View {
             .animation(glide, value: model.showsBoard)
             .animation(glide, value: model.bigBoard)
             .animation(glide, value: model.showsTerminal)
+            .animation(glide, value: model.showsLinks)
             .animation(glide, value: model.lightbox != nil)
         }
         .ignoresSafeArea()
@@ -220,7 +230,7 @@ struct CardView: View {
                             .opacity(0.6)
                     }
                 } else if let card, card.kind(jobs: model.jobs) == .web {
-                    WebCardBody(card: card, isHero: isHero)
+                    WebCardBody(name: card.name, tabs: card.webTabs, isHero: isHero)
                 } else {
                     // A side card shows its project but takes no clicks: a click there brings it to the middle.
                     DetailView(groups: model.groups(of: card), twoColumns: card?.property("columns") == "2", allFromClaude: card?.human == nil, fromScript: card?.kind(jobs: model.jobs) == .script, canRun: model.canRun(card), isHero: isHero).allowsHitTesting(isHero)
@@ -262,7 +272,7 @@ struct CardView: View {
             // The site of the tab that shows, and how many tabs the card has.
             let tabs = card.webTabs
             guard !tabs.isEmpty else { return "WEB PAGE" }
-            return (tabs[model.webTab(of: card)].address.host ?? "").uppercased() + (tabs.count > 1 ? "  ·  \(tabs.count) TABS" : "")
+            return (tabs[model.webTab(card.name, tabs)].address.host ?? "").uppercased() + (tabs.count > 1 ? "  ·  \(tabs.count) TABS" : "")
         }
         let items = [card.human, card.claude].compactMap { $0 }.flatMap(\.sections).map(\.resources.count).reduce(0, +)
         return (items == 1 ? "1 ITEM" : "\(items) ITEMS") + (card.property("status") == "paused" ? "  ·  PAUSED" : "")
@@ -313,12 +323,19 @@ struct DetailView: View {
             HStack(spacing: 16) {
                 if allFromClaude, !fromScript { fromClaude }
                 Spacer()
-                Text("\(model.onProjects ? "⇧↑ cards     ← → project" : "← → card")     ↑ ↓ choose     ⏎ open     E edit     \(canRun ? "R run again     " : "")T theme     / search     B big board     L lightbox     esc hide")
+                Text("\(model.onProjects ? "⇧↑ cards     ← → project" : "← → card")     ↑ ↓ choose     ⏎ open     E edit     \(canRun ? "R run again     " : "")T theme     / search     B big board     L lightbox     esc hide" + (webLinks ? "     space mark     W in the Deck     ⇧W all links" : ""))
                     .font(.system(size: 14))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                     .opacity(isHero ? 0.6 : 0)
             }
         }
         .font(.system(size: 19))
+    }
+
+    /// The card is a project card with a web link: the keys line names the keys that open links in the Deck.
+    private var webLinks: Bool {
+        model.onProjects && groups.contains { $0.lines.contains { if case .resource(let resource, _) = $0.line { DeckModel.isWebLink(resource) } else { false } } }
     }
 
     /// The groups that are not wide: they go in one column, or in two.
@@ -459,7 +476,7 @@ struct LineView: View {
             let row = line.row ?? 0
             // A task that was finished after the card was made: it stays, crossed out, until the card is made again.
             let done = DeckModel.taskID(of: resource).map { !model.isOpenTask($0) } ?? false
-            RowView(label: inline(resource.label), detail: done ? AttributedString("Done") : resource.detail.isEmpty ? nil : inline(resource.detail), isDone: done, kind: resource.kind, showsSymbol: symbols, isSelected: isHero && row == model.row, git: model.git[resource.location])
+            RowView(label: inline(resource.label), detail: done ? AttributedString("Done") : resource.detail.isEmpty ? nil : inline(resource.detail), isDone: done, isMarked: isHero && model.markedLinks.contains(resource.location), kind: resource.kind, showsSymbol: symbols, isSelected: isHero && row == model.row, git: model.git[resource.location])
                 .padding(.leading, CGFloat(indent) * 24)
                 // Text, not the bare number: the groups and lines around it already use numbers as their
                 // identity, and the scroll view would go to one of those instead.
@@ -629,6 +646,8 @@ struct RowView: View {
     let detail: AttributedString?
     /// A finished task: its words are crossed out and dim.
     var isDone = false
+    /// The owner marked the row with Space, to open it in the Deck with key W.
+    var isMarked = false
     let kind: Resource.Kind
     let showsSymbol: Bool
     let isSelected: Bool
@@ -650,6 +669,7 @@ struct RowView: View {
                 if let detail { Text(detail).font(.system(size: 14)).opacity(0.65).lineLimit(1) }
             }
             Spacer()
+            if isMarked { Image(systemName: "checkmark.circle.fill").accessibilityLabel("Marked") }
             if let git {
                 // The state in words, so colour is never the only sign: "main · 3 changed, 2 to push".
                 Text([git.branch, GitMark.words(for: git)].filter { !$0.isEmpty }.joined(separator: "  ·  "))
