@@ -38,6 +38,10 @@ final class DeckModel {
     var terminals: [String: [TerminalSession]] = [:]
     /// The place of the tab that shows, for each of those cards.
     var terminalTab: [String: Int] = [:]
+    /// The loaded pages of the web cards, by card name. See WebCard.swift.
+    var webPages: [String: WebPage] = [:]
+    /// The keys go to the middle card's web page, not to the Deck.
+    var pageHasKeys = false
     /// What is chosen in the Lightbox. Nil when the Lightbox is not open. See LightboxView.swift.
     var lightbox: LightboxChoice?
     /// The card that was in the middle of the other level when the owner left it. See `level(of:)`.
@@ -126,7 +130,7 @@ final class DeckModel {
     // level down, and each project's Kanban board is below its card. Left and right stay on one level.
 
     /// The place of the first project card. The Today card and the dynamic cards are before it.
-    var firstProject: Int { 1 + (cards.firstIndex { $0.human != nil } ?? cards.count) }
+    var firstProject: Int { 1 + (cards.firstIndex(where: \.isProject) ?? cards.count) }
     /// The middle card is a project card.
     var onProjects: Bool { index >= firstProject }
     /// The places of the cards on the level of card `i`.
@@ -159,7 +163,7 @@ final class DeckModel {
     /// are repositories. A project folder that is no repository gets no git state, so it never shows.
     private var projectRepos: [(project: String, path: String)] {
         var seen = Set<String>(), repos: [(project: String, path: String)] = []
-        for card in cards where card.human != nil {
+        for card in cards where card.isProject {
             var paths: [String] = []
             if let folder = card.property("path") { paths.append((folder as NSString).expandingTildeInPath) }
             for note in [card.human, card.claude] {
@@ -330,8 +334,8 @@ final class DeckModel {
     /// The project card that a group's title names, on a card that is not a project card itself: a group of
     /// "What Changed This Week", for example. Its title is then a link to that project's card.
     func projectCard(named title: String, from card: ProjectCard?) -> ProjectCard? {
-        guard let card, card.human == nil, !title.isEmpty else { return nil }
-        return cards.first { $0.human != nil && $0.name.caseInsensitiveCompare(title) == .orderedSame }
+        guard let card, !card.isProject, !title.isEmpty else { return nil }
+        return cards.first { $0.isProject && $0.name.caseInsensitiveCompare(title) == .orderedSame }
     }
 
     /// The middle card's things to open as one list, for the arrow keys: each group's title when it is a link to a
@@ -375,7 +379,7 @@ final class DeckModel {
             let (new, ids, file, pictures, themes, theme, jobs, scripts, cardsTheme, twoThemes) = await Task.detached {
                 // The dynamic cards first, then the project cards: two levels, each in its own order.
                 let loaded = vaults.loadCards()
-                let cards = loaded.filter { $0.human == nil } + loaded.filter { $0.human != nil }
+                let cards = loaded.filter { !$0.isProject } + loaded.filter(\.isProject)
                 // A broken or missing project list only means no card finds its board by name.
                 let config = (try? ConfigStore().load()) ?? Config()
                 let ids = Dictionary(cards.compactMap { card in card.projectID(in: config).map { (card.name, $0) } }, uniquingKeysWith: { first, _ in first })
@@ -414,6 +418,8 @@ final class DeckModel {
             refreshGit()
             // A task that was finished on a board, or with `pmt`, while its prompt card shows.
             refreshIfStale()
+            // The middle card can be a web card whose note is new or has a new address.
+            loadWebPage()
         }
     }
 
@@ -447,6 +453,7 @@ final class DeckModel {
     func go(to i: Int) {
         guard (0..<count).contains(i) else { return }
         error = nil
+        leavePage()
         hideBoard()
         if level(of: i) != level(of: index) { otherIndex = index }
         index = i
@@ -455,6 +462,7 @@ final class DeckModel {
         row = min(showsLooseEnds(card) ? looseEnds.count : 0, max(rows.count - 1, 0))
         refreshGit()
         refreshIfStale()
+        loadWebPage()
     }
 
     /// Shift-down on the top level, shift-up on the project level: goes to the other level, to the card that was in
@@ -478,6 +486,8 @@ final class DeckModel {
     /// Opens the chosen row of the middle card.
     func activate() {
         error = nil
+        // On a web card, Return gives the keys to the page.
+        if webPage(of: card) != nil { return usePage() }
         guard rows.indices.contains(row) else { return }
         let resource = rows[row]
         // A link to a task in the Deck, on a prompt card: it shows the task on its board. Nothing outside the Deck opens.

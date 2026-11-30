@@ -94,7 +94,7 @@ struct RootView: View {
                             .frame(width: width * 0.5)
                             .offset(y: height * 0.37 + BoardTab.height / 2)
                     }
-                } else if model.card?.human != nil {
+                } else if model.card?.isProject == true {
                     // A project with no board: a dim tab says that shift-down makes one, or that U brings a deleted one back.
                     NewBoardTab()
                         .frame(width: width * 0.5)
@@ -219,6 +219,8 @@ struct CardView: View {
                             .font(.system(size: 14))
                             .opacity(0.6)
                     }
+                } else if let card, card.kind(jobs: model.jobs) == .web {
+                    WebCardBody(card: card, isHero: isHero)
                 } else {
                     // A side card shows its project but takes no clicks: a click there brings it to the middle.
                     DetailView(groups: model.groups(of: card), twoColumns: card?.property("columns") == "2", allFromClaude: card?.human == nil, fromScript: card?.kind(jobs: model.jobs) == .script, canRun: model.canRun(card), isHero: isHero).allowsHitTesting(isHero)
@@ -256,6 +258,7 @@ struct CardView: View {
         guard let card else {
             return "\(NSFullUserName())  ·  \(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)))".uppercased()
         }
+        if card.kind(jobs: model.jobs) == .web { return (card.webAddress?.host ?? "WEB PAGE").uppercased() }
         let items = [card.human, card.claude].compactMap { $0 }.flatMap(\.sections).map(\.resources.count).reduce(0, +)
         return (items == 1 ? "1 ITEM" : "\(items) ITEMS") + (card.property("status") == "paused" ? "  ·  PAUSED" : "")
             + (card.property("updated").map { "  ·  UPDATED \($0.uppercased())" } ?? "")

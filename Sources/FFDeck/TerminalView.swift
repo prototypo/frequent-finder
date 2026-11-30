@@ -114,7 +114,7 @@ extension DeckModel {
     /// Shift-down on a project's Kanban board: shows the project's terminal, one level below the board.
     /// The first time it starts a shell in the project's folder, the `path` of the project's note.
     func showTerminal() {
-        guard let card, card.human != nil, showsBoard, !bigBoard else { return }
+        guard let card, card.isProject, showsBoard, !bigBoard else { return }
         if terminals[card.name] == nil, !addTerminalTab() { return }
         error = nil
         showsTerminal = true
@@ -124,7 +124,7 @@ extension DeckModel {
     /// Command-T in the terminal: a new tab, with a new shell in the project's folder. False when it cannot start.
     @discardableResult
     func addTerminalTab() -> Bool {
-        guard let card, card.human != nil else { return false }
+        guard let card, card.isProject else { return false }
         guard let folder = card.property("path").map({ ($0 as NSString).expandingTildeInPath }) else {
             error = "\(card.name) has no folder. Give its note a `path` line, and the terminal opens there."
             return false

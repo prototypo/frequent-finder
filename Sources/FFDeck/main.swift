@@ -30,7 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.contentView = NSHostingView(rootView: RootView().environment(model))
 
         model.hide = { [weak self] in self?.hide() }
-        NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel]) { [weak self] event in
+        NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel, .leftMouseDown]) { [weak self] event in
             self?.handle(event) == true ? nil : event
         }
         if !installHotKey() { model.error = "Control-Option-Space is taken by another app. Open this app again to show it." }
@@ -120,10 +120,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// True when the event was used.
     private func handle(_ event: NSEvent) -> Bool {
+        if event.type == .leftMouseDown {
+            // A click in a web card's page gives the keys to the page. A click in another place gives them back.
+            // The click itself goes on to what is under it.
+            let page = model.webPage(of: model.card)?.view
+            let inPage = page.map { page in panel.contentView?.hitTest(event.locationInWindow)?.isDescendant(of: page) == true } ?? false
+            if inPage { model.pageHasKeys = true } else { model.leavePage() }
+            return false
+        }
         if event.type == .scrollWheel {
             // Up and down scrolls the middle card's list; sideways moves between cards.
-            // On the board a sideways scroll does nothing: the columns scroll up and down only.
-            guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY), !model.showsBoard else { return false }
+            // On the board a sideways scroll does nothing: the columns scroll up and down only. The same in a web page.
+            guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY), !model.showsBoard, !model.pageHasKeys else { return false }
             let delta = event.scrollingDeltaX
             // One card per swipe: skip the glide after the fingers lift, and wait between steps.
             if event.momentumPhase.isEmpty, abs(delta) > (event.hasPreciseScrollingDeltas ? 8 : 0.5), Date().timeIntervalSince(lastScroll) > 0.45 {
@@ -142,6 +150,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return true
         }
         quitAsked = false
+        if model.pageHasKeys {
+            // A web page takes every key, Esc too. Command-Esc comes out: the Deck's own keys work again.
+            guard modifiers == .command else { return false }
+            let page = model.webPage(of: model.card)?.view
+            // The Deck has no Edit menu, so it sends these to the page itself.
+            let edits: [Int: Selector] = [kVK_ANSI_V: #selector(NSText.paste(_:)), kVK_ANSI_C: #selector(NSText.copy(_:)),
+                                          kVK_ANSI_X: #selector(NSText.cut(_:)), kVK_ANSI_A: #selector(NSText.selectAll(_:))]
+            switch Int(event.keyCode) {
+            case kVK_Escape: model.leavePage()
+            case kVK_ANSI_R: page?.reload()
+            case kVK_ANSI_LeftBracket: page?.goBack()
+            case kVK_ANSI_RightBracket: page?.goForward()
+            case kVK_ANSI_Z: page?.undoManager.map { event.modifierFlags.contains(.shift) ? $0.redo() : $0.undo() }
+            case let key where edits[key] != nil: return NSApp.sendAction(edits[key]!, to: nil, from: nil)
+            default: return false
+            }
+            return true
+        }
         if model.showsTerminal {
             // The terminal takes every key, Esc too. Only shift-up comes out: it goes back to the board.
             if modifiers.isEmpty, event.modifierFlags.contains(.shift), event.keyCode == kVK_UpArrow {
