@@ -121,11 +121,23 @@ extension DeckModel {
 
     /// Shows the Big Board in place of the cards, or in place of a project's board.
     func showBigBoard() {
+        // From a project's board: the Big Board goes back to that board, with the same task chosen.
+        let from = showsBoard && !bigBoard ? taskSelection ?? "" : nil
         hideBoard()
+        boardUnderBig = from
         error = nil
         bigBoard = true
         showsBoard = true
         chooseFirstTask()
+    }
+
+    /// Shift-up, Esc, or B on the Big Board: goes one step back. The Big Board goes back to the project's board
+    /// when it came from one. Every other board goes back to its card.
+    func closeBoard() {
+        guard bigBoard, let task = boardUnderBig, board != nil else { return hideBoard() }
+        hideBoard()
+        taskSelection = task.isEmpty ? nil : task
+        showBoard()
     }
 
     private func chooseFirstTask() {
@@ -191,6 +203,7 @@ extension DeckModel {
     func hideBoard() {
         showsBoard = false
         bigBoard = false
+        boardUnderBig = nil
         newTaskTitle = nil
         taskDraft = nil
         deletingTask = nil

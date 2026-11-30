@@ -31,6 +31,8 @@ public enum CLI {
       ff deck jobs                          show the jobs that fill cards
       ff deck job <name>                    run one job now
       ff deck repos                         show the git state of the repositories on the cards
+      ff deck commits [days]                show the commits of the last days (7) in those repositories
+      ff deck stats [days]                  count the commits, pushes and pull requests of the last days (7)
       ff deck folder                        show the folder of the Deck's two vaults
       ff help
 
@@ -272,23 +274,51 @@ public enum CLI {
         case "repos":
             try expect(rest.isEmpty)
             // One line per repository of a card: the card, the folder's name, and its state in words.
-            let lines = vaults.loadCards().flatMap { card -> [String] in
-                let paths = [card.property("path").map { ($0 as NSString).expandingTildeInPath }].compactMap { $0 }.filter(Git.isRepository)
-                    + [card.human, card.claude].compactMap { $0 }.flatMap(\.sections).flatMap(\.resources).filter { $0.kind == .repo }.map(\.location)
-                var seen = Set<String>()
-                return paths.filter { seen.insert($0).inserted }.compactMap { path in
-                    Git.status(at: path).map { status in
-                        [card.name, (path as NSString).lastPathComponent, "branch \(status.branch)", "\(status.changes) changed files",
-                         "\(status.ahead) commits not pushed", "\(status.behind) commits not pulled"].joined(separator: "\t")
-                    }
+            let lines = repositories(vaults).compactMap { card, path in
+                Git.status(at: path).map { status in
+                    [card, (path as NSString).lastPathComponent, "branch \(status.branch)", "\(status.changes) changed files",
+                     "\(status.ahead) commits not pushed", "\(status.behind) commits not pulled"].joined(separator: "\t")
                 }
             }
             return lines.isEmpty ? "No repositories on the cards." : lines.joined(separator: "\n")
+        case "commits":
+            try expect(rest.count <= 1)
+            guard let days = rest.isEmpty ? 7 : Int(rest[0]), (1...366).contains(days) else { throw FFError.usage(usage) }
+            // One line per commit: the card, the repository, the day, and what the commit says.
+            let lines = repositories(vaults).flatMap { card, path in
+                Git.log(at: path, days: days).map { "\(card)\t\((path as NSString).lastPathComponent)\t\($0)" }
+            }
+            return lines.isEmpty ? "No commits in the last \(days) days." : lines.joined(separator: "\n")
+        case "stats":
+            try expect(rest.count <= 1)
+            guard let days = rest.isEmpty ? 7 : Int(rest[0]), (1...366).contains(days) else { throw FFError.usage(usage) }
+            // One line per repository that had commits or pushes: the card, then the numbers in words.
+            // GitHub is asked only for those repositories.
+            func count(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }
+            let lines = repositories(vaults).compactMap { card, path -> String? in
+                let commits = Git.commitCount(at: path, days: days), pushes = Git.pushCount(at: path, days: days)
+                guard commits > 0 || pushes > 0 else { return nil }
+                var parts = [(path as NSString).lastPathComponent, count(commits, "commit", "commits"), count(pushes, "push from this Mac", "pushes from this Mac")]
+                if let requests = Git.pullRequestCount(at: path, days: days) { parts.append(count(requests, "pull request", "pull requests")) }
+                return card + "\t" + parts.joined(separator: " · ")
+            }
+            return lines.isEmpty ? "No commits or pushes in the last \(days) days." : lines.joined(separator: "\n")
         case "folder":
             try expect(rest.isEmpty)
             return "\(vaults.human.path)\n\(vaults.claude.path)"
         default:
             throw FFError.usage(usage)
+        }
+    }
+
+    /// Every repository on a card, with the card's name: the project folder when it is a repository, and the things
+    /// in the card's notes that are repositories. Each path one time.
+    private static func repositories(_ vaults: Vaults) -> [(card: String, path: String)] {
+        var seen = Set<String>()
+        return vaults.loadCards().flatMap { card -> [(card: String, path: String)] in
+            let folder = [card.property("path").map { ($0 as NSString).expandingTildeInPath }].compactMap { $0 }.filter(Git.isRepository)
+            let listed = [card.human, card.claude].compactMap { $0 }.flatMap(\.sections).flatMap(\.resources).filter { $0.kind == .repo }.map(\.location)
+            return (folder + listed).filter { seen.insert($0).inserted }.map { (card.name, $0) }
         }
     }
 

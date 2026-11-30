@@ -40,6 +40,9 @@ struct CLITests {
         let soon = try pmtNoon("task", "add", "Q", "Soon", "--due", "2026-11-15", "--priority", "low")
         let done = try pmtNoon("task", "add", "Q", "Finished")
         try pmtNoon("task", "done", done)
+        // The finished task, with its project. A task finished a long time before is not in the list.
+        #expect(try pmtNoon("finished") == "Q\t2026-11-14\tFinished")
+        #expect(try PMTCLI.run(["finished", "3"], store: store, ffStore: ffStore, now: Self.noon.addingTimeInterval(4 * 86400)) == "No tasks finished in the last 3 days.")
         #expect(try pmtNoon("open") == "\(plain)\tP\tTo Do\tPlain\t\t\n\(late)\tP\tDoing\tLate\tOverdue · 13 Nov\tHigh\n\(soon)\tQ\tTo Do\tSoon\tTomorrow\tMedium")
     }
 

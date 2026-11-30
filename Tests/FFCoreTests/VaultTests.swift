@@ -303,14 +303,36 @@ private func tempVaults() throws -> Vaults {
     let gone = ProjectCard(name: "Maritime", claude: ProjectNote(markdown: "---\npicture: Backgrounds/Weather/snow.jpg\n---\n"))
     let noon = try #require(Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: .now))
     let evening = try #require(Calendar.current.date(bySettingHour: 18, minute: 0, second: 0, of: .now))
-    #expect(vaults.pictures(for: [own], at: noon).mapValues(\.lastPathComponent) == ["maritime": "rain.jpg"])
-    #expect(vaults.pictures(for: [gone], at: noon).mapValues(\.lastPathComponent) == ["maritime": "blue marble.jpg"])
+    #expect(vaults.pictures(for: [own], at: noon).mapValues(\.lastPathComponent) == ["": "blue marble.jpg", "maritime": "rain.jpg"])
+    #expect(vaults.pictures(for: [gone], at: noon).mapValues(\.lastPathComponent) == ["": "blue marble.jpg", "maritime": "blue marble.jpg"])
 
     // At night the `-night` file next to a picture is used, when there is one.
-    #expect(vaults.pictures(for: [own], at: evening).mapValues(\.lastPathComponent) == ["maritime": "rain.jpg"])
+    #expect(vaults.pictures(for: [own], at: evening).mapValues(\.lastPathComponent) == ["": "blue marble.jpg", "maritime": "rain.jpg"])
     try write("x", root + "/Backgrounds/Weather/rain-night.jpg")
-    #expect(vaults.pictures(for: [own], at: evening).mapValues(\.lastPathComponent) == ["maritime": "rain-night.jpg"])
-    #expect(vaults.pictures(for: [own], at: noon).mapValues(\.lastPathComponent) == ["maritime": "rain.jpg"])
+    #expect(vaults.pictures(for: [own], at: evening).mapValues(\.lastPathComponent) == ["": "blue marble.jpg", "maritime": "rain-night.jpg"])
+    #expect(vaults.pictures(for: [own], at: noon).mapValues(\.lastPathComponent) == ["": "blue marble.jpg", "maritime": "rain.jpg"])
+
+    // The top level has the theme too: the Today card ("") and a card with no note of the owner's take one of the
+    // theme's pictures when they have no group of their own. A project card with no group has no picture.
+    let news = ProjectCard(name: "News", claude: ProjectNote(markdown: "## Links\n"))
+    let work = ProjectCard(name: "Work", human: ProjectNote(markdown: "## Links\n"))
+    #expect(vaults.pictures(for: [news, work], at: noon).mapValues(\.lastPathComponent) == ["": "blue marble.jpg", "news": "blue marble.jpg"])
+
+    // Two themes: `theme` is for the project cards, and `cards-theme` for the top level.
+    let boat = ProjectCard(name: "Maritime", human: ProjectNote(markdown: "## Links\n"))
+    try write("---\ntheme: Space\ntwo-themes: yes\ncards-theme: Art\n---\n", root + "/Settings.md")
+    #expect(vaults.usesTwoThemes() && vaults.currentTheme() == "Space" && vaults.currentTheme(top: true) == "Art")
+    #expect(vaults.pictures(for: [news, boat], at: noon).mapValues(\.lastPathComponent) == ["": "boats.jpg", "news": "boats.jpg", "maritime": "blue marble.jpg"])
+    // The theme menu of each level writes its own line.
+    try vaults.setTheme("Space", top: true)
+    try vaults.setTheme("Art")
+    #expect(vaults.currentTheme() == "Art" && vaults.currentTheme(top: true) == "Space")
+    // With one theme, `cards-theme` is not used, and the top level's menu writes `theme`.
+    try write("---\ntheme: Space\ntwo-themes: no\ncards-theme: Art\n---\n", root + "/Settings.md")
+    #expect(!vaults.usesTwoThemes() && vaults.currentTheme(top: true) == "Space")
+    try vaults.setTheme("Art", top: true)
+    #expect(vaults.currentTheme() == "Art")
+    try write("---\ntheme: Space\n---\n", root + "/Settings.md")
 
     // A theme with `pictures: none` gives no card a picture, also when it has a group for the card.
     // A card's own picture stays.

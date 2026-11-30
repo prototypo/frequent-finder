@@ -150,6 +150,15 @@ private struct Env {
     #expect(try deck("cards", "--json").contains("\"from\" : \"Claude\""))
     #expect(try deck("jobs") == "News\tprompt")
     #expect(try deck("repos") == "No repositories on the cards.")
+    #expect(try deck("commits") == "No commits in the last 7 days.")
+    #expect(try deck("commits", "30") == "No commits in the last 30 days.")
+    #expect(throws: FFError.usage(CLI.usage)) { try deck("commits", "many") }
+    #expect(try deck("stats") == "No commits or pushes in the last 7 days.")
+    // Only a repository on GitHub has pull requests to count.
+    #expect(Git.gitHubName(ofRemote: "https://github.com/someone/a-repo.git") == "someone/a-repo")
+    #expect(Git.gitHubName(ofRemote: "git@github.com:someone/a.repo") == "someone/a.repo")
+    #expect(Git.gitHubName(ofRemote: "https://gitlab.com/someone/a-repo.git") == nil)
+    #expect(Git.gitHubName(ofRemote: "https://github.com.evil.example/someone/a-repo") == nil)
     // A script is a program in the owner's vault that may run. It wins over a prompt with its name.
     let scripts = vaults.human.path + "/Scripts"
     try FileManager.default.createDirectory(atPath: scripts, withIntermediateDirectories: true)

@@ -101,7 +101,8 @@ struct RootView: View {
                 if !model.themes.isEmpty {
                     // In the top strip of the screen, which no card covers.
                     HStack(spacing: 8) {
-                        Text("Theme").opacity(0.7)
+                        // With two themes, the menu is for the level that shows.
+                        Text(model.twoThemes ? (model.onProjects ? "Theme of the projects" : "Theme of the cards") : "Theme").opacity(0.7)
                         Picker("Theme", selection: Binding(get: { model.theme ?? "" }, set: { model.setTheme($0) })) {
                             // Shown when the settings file names no theme, or one that is gone.
                             if !model.themes.contains(model.theme ?? "") { Text("None").tag(model.theme ?? "") }
@@ -167,7 +168,7 @@ struct RootView: View {
 @MainActor
 func art(for card: ProjectCard?, in model: DeckModel) -> CardArt {
     // The Today card had the name "Scheduled". Its art keeps that name, so its colours stay as they were.
-    CardArt(name: card?.name ?? "Scheduled", symbol: symbolName(for: card), image: card.flatMap { model.art[$0.name] })
+    CardArt(name: card?.name ?? "Scheduled", symbol: symbolName(for: card), image: model.art[card?.name ?? ""])
 }
 
 extension RootView {
@@ -376,7 +377,30 @@ struct DetailView: View {
             ForEach(groups) { group in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 10) {
-                        Text(group.title.uppercased()).tracking(1.5).opacity(0.65)
+                        if let row = group.titleRow {
+                            // The title names a project: it is a link to that project's card, and a row for the arrow keys.
+                            HStack(spacing: 6) {
+                                Text(group.title.uppercased()).tracking(1.5)
+                                Image(systemName: "arrow.down.right.square").accessibilityHidden(true)
+                                if group.titleIsPaused { Text("PAUSED").tracking(1.5).opacity(0.7) }
+                            }
+                            .opacity(0.85)
+                            .padding(.vertical, 3)
+                            .padding(.horizontal, 6)
+                            .background(.white.opacity(isHero && row == model.row ? 0.2 : 0), in: .rect(cornerRadius: 6))
+                            .padding(.horizontal, -6)
+                            .contentShape(.rect)
+                            .id("row \(row)")
+                            .onTapGesture {
+                                model.row = row
+                                model.activate()
+                            }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityLabel("\(group.title)\(group.titleIsPaused ? ", paused" : ""). Go to the project card")
+                            .accessibilityAddTraits(.isButton)
+                        } else {
+                            Text(group.title.uppercased()).tracking(1.5).opacity(0.65)
+                        }
                         if group.fromClaude, !allFromClaude { fromClaude }
                     }
                     .font(.system(size: 13, weight: .semibold))
@@ -590,7 +614,12 @@ struct RowView: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            if showsSymbol { Image(systemName: symbol).frame(width: 26).accessibilityHidden(true) }
+            // A repository whose state is known has the git mark in place of its symbol: the same marks as "Loose ends".
+            if showsSymbol, let git {
+                gitMark(git).frame(width: 26)
+            } else if showsSymbol {
+                Image(systemName: symbol).frame(width: 26).accessibilityHidden(true)
+            }
             VStack(alignment: .leading, spacing: 4) {
                 // Three lines, so a headline can be read. The middle goes first: the end of a file name says the most.
                 Text(label).fontWeight(detail == nil ? .regular : .medium).lineLimit(3).truncationMode(.middle)
@@ -600,10 +629,12 @@ struct RowView: View {
             }
             Spacer()
             if let git {
-                // Words and marks, not colour alone, say what state the repository is in.
-                Text([git.branch, git.isDirty ? "● \(git.changes) changed" : "✓ clean", git.syncSummary].filter { !$0.isEmpty }.joined(separator: "   "))
+                // The state in words, so colour is never the only sign: "main · 3 changed, 2 to push".
+                Text([git.branch, GitMark.words(for: git)].filter { !$0.isEmpty }.joined(separator: "  ·  "))
                     .font(.system(size: 15))
                     .opacity(0.75)
+                // In a group whose rows have no symbols, the mark is here.
+                if !showsSymbol { gitMark(git) }
             }
         }
         .padding(.vertical, 8)
@@ -612,6 +643,11 @@ struct RowView: View {
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    /// The old app's git mark: an orange pencil for changed files, a green check mark for a clean repository.
+    private func gitMark(_ status: GitStatus) -> some View {
+        Image(systemName: GitMark.symbol(for: status)).foregroundStyle(GitMark.color(for: status)).accessibilityHidden(true)
     }
 
     private var symbol: String {

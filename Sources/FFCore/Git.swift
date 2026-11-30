@@ -77,6 +77,49 @@ public enum Git {
     }
 
     /// Blocks while git runs; call off the main thread. `nil` = not a git repository (or git failed).
+    /// The commits of the last `days` days on the branch that is checked out, the newest first: "2026-11-30<tab>what
+    /// the commit says". No merge commits, and at most `most` lines. Empty when `path` is no repository.
+    public static func log(at path: String, days: Int, most: Int = 150) -> [String] {
+        let result = runProcess("/usr/bin/git", ["-C", path, "log", "--since=\(days).days", "--no-merges", "--date=short",
+                                                 "--pretty=format:%ad%x09%s", "-n", "\(most)"])
+        return result.status == 0 ? result.out.split(separator: "\n").map(String.init) : []
+    }
+
+    /// How many commits the checked-out branch got in the last `days` days. Merge commits do not count.
+    public static func commitCount(at path: String, days: Int) -> Int {
+        let result = runProcess("/usr/bin/git", ["-C", path, "rev-list", "--count", "--no-merges", "--since=\(days).days", "HEAD"])
+        return result.status == 0 ? Int(result.out.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0 : 0
+    }
+
+    /// How many pushes this Mac made in the last `days` days. Git keeps one line, "update by push", for each push,
+    /// in the log of the remote branch. A push from another computer is not in it.
+    public static func pushCount(at path: String, days: Int) -> Int {
+        let result = runProcess("/usr/bin/git", ["-C", path, "log", "-g", "--remotes", "--since=\(days).days", "--format=%gs"])
+        return result.status == 0 ? result.out.split(separator: "\n").filter { $0.hasPrefix("update by push") }.count : 0
+    }
+
+    /// "owner/name" when the repository's `origin` is on GitHub. Nil for every other repository.
+    public static func gitHubName(at path: String) -> String? {
+        let result = runProcess("/usr/bin/git", ["-C", path, "remote", "get-url", "origin"])
+        guard result.status == 0 else { return nil }
+        return gitHubName(ofRemote: result.out.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// The same for the address of a remote: `https://github.com/owner/name.git` or `git@github.com:owner/name.git`.
+    static func gitHubName(ofRemote address: String) -> String? {
+        address.wholeMatch(of: #/(?:https://(?:[^@\/]+@)?github\.com/|(?:ssh://)?git@github\.com[:/])([A-Za-z0-9_.\-]+/[A-Za-z0-9_.\-]+?)(?:\.git)?/?/#).map { String($0.1) }
+    }
+
+    /// How many pull requests the repository got on GitHub in the last `days` days, open or closed. The `gh` command
+    /// asks GitHub with the owner's own login. Nil when the repository is not on GitHub, or `gh` is not there or fails.
+    public static func pullRequestCount(at path: String, days: Int, now: Date = .now) -> Int? {
+        guard let name = gitHubName(at: path),
+              let gh = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"].first(where: FileManager.default.isExecutableFile(atPath:)) else { return nil }
+        let since = now.addingTimeInterval(-Double(days) * 86400).formatted(.iso8601.year().month().day())
+        let result = runProcess(gh, ["pr", "list", "-R", name, "--state", "all", "--search", "created:>=\(since)", "--json", "number", "--limit", "500", "--jq", "length"])
+        return result.status == 0 ? Int(result.out.trimmingCharacters(in: .whitespacesAndNewlines)) : nil
+    }
+
     public static func status(at path: String) -> GitStatus? {
         let result = runProcess("/usr/bin/git", ["-C", path, "status", "--porcelain=v2", "--branch"])
         return result.status == 0 ? parse(result.out) : nil
