@@ -28,17 +28,6 @@ private func tempStore() throws -> ConfigStore {
     #expect(loaded == Config(terminal: .terminal, projects: [Project(id: loaded.projects[0].id, name: "A", path: "/a")]))
 }
 
-@Test func missingIDsAreAddedAndSavedOnce() throws {
-    let store = try tempStore()
-    try FileManager.default.createDirectory(at: store.url.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try Data(#"{"projects":[{"name":"A","path":"/a"},{"name":"B"}],"terminal":"iterm"}"#.utf8).write(to: store.url)
-    let first = try store.load()
-    let second = try store.load()
-    #expect(first == second)                                   // ids stable after the one-time save
-    #expect(Set(first.projects.map(\.id)).count == 2)
-    #expect(first.terminal == .iterm && first.projects.map(\.name) == ["A", "B"] && first.projects[0].path == "/a")
-}
-
 @Test func loadWithAllIDsDoesNotWrite() throws {
     let store = try tempStore()
     try store.save(Config(projects: [Project(name: "A", path: "/a")]))

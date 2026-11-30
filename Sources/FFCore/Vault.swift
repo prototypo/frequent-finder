@@ -119,7 +119,7 @@ public struct Vaults: Equatable, Sendable {
 
     /// Gives each of the owner's project notes that has no `id` property one, and returns the names of those notes.
     /// A card keeps its Kanban board through a rename by this id. `known` is the id the project has already, in the
-    /// old project list or with its board; a project with none gets a new id.
+    /// old project list or with its board; a project with none gets the id that is made from its name.
     /// This is the one change the app makes to an owner's note. A note that cannot be read is left for the next start.
     @discardableResult
     public func addIDs(known: (String) -> UUID?) throws -> [String] {
@@ -128,7 +128,9 @@ public struct Vaults: Equatable, Sendable {
         for file in files where file.pathExtension == "md" {
             guard let text = try? String(contentsOf: file, encoding: .utf8), ProjectNote(markdown: text).properties["id"] == nil else { continue }
             let name = file.deletingPathExtension().lastPathComponent
-            let new = Vaults.addingID(known(name) ?? UUID(), to: text)
+            // A note with no id is a project already, with an id made from its name: `ff` and `pmt` see that id.
+            // The note gets the same one, so a board that was made for the project stays with it.
+            let new = Vaults.addingID(known(name) ?? Vaults.stableID(for: name), to: text)
             guard ProjectNote(markdown: new).properties["id"] != nil else { continue }
             try Data(new.utf8).write(to: file, options: .atomic)
             changed.append(name)

@@ -50,6 +50,32 @@ public enum NoteEditor {
         return lines.joined(separator: newline)
     }
 
+    /// Takes out the first list item of the note, in any group, that opens `target`. Nil when no item does.
+    public static func removeItem(target: String, in markdown: String) -> String? {
+        var (lines, newline) = split(markdown)
+        let wanted = [target, VaultSetup.linkSafe(target)].map { Resource(label: "", target: $0).location }
+        var fence: String?
+        for (i, line) in lines.enumerated() {
+            guard !isFence(line, &fence), fence == nil else { continue }
+            let text = line.trimmingCharacters(in: .whitespaces)
+            guard text.hasPrefix("- ") || text.hasPrefix("* ") || text.hasPrefix("+ ") else { continue }
+            guard let resource = Resource(item: String(text.dropFirst(2))), wanted.contains(resource.location) else { continue }
+            lines.remove(at: i)
+            return lines.joined(separator: newline)
+        }
+        return nil
+    }
+
+    /// The text of a `## heading` group as it is written, without its heading line and without blank lines at its
+    /// end. Nil when the note has no such group.
+    public static func groupBody(_ heading: String, in markdown: String) -> String? {
+        let (lines, _) = split(markdown)
+        guard let group = group(heading, in: lines) else { return nil }
+        var body = Array(lines[group].dropFirst())
+        while body.last?.trimmingCharacters(in: .whitespaces).isEmpty == true { body.removeLast() }
+        return body.joined(separator: "\n")
+    }
+
     /// Makes `body` the text of a `## heading` group, or takes the group out when `body` is nil.
     public static func setGroup(_ heading: String, body: String?, in markdown: String) -> String {
         var (lines, newline) = split(markdown)

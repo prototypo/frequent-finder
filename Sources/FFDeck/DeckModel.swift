@@ -64,6 +64,8 @@ final class DeckModel {
     /// The Kanban boards file, and each card's project id in the old project list, by card name. See DeckBoard.swift.
     var boardsFile = BoardsFile()
     var projectIDs: [String: UUID] = [:]
+    /// The owner's projects, read from their notes with the cards. The boards belong to these projects.
+    var projectList = Config()
     /// The board is shown in place of the cards. False again when the middle card changes or has no board.
     var showsBoard = false
     /// The id of the chosen task on the board.
@@ -358,12 +360,13 @@ final class DeckModel {
     func setUp() async {
         let vaults = vaults
         do {
+            // On a Mac with an old project list and no vaults yet, the list's projects become the first notes.
             // A broken projects.json stops here, so the import is not lost for good.
             _ = try await Task.detached { try VaultSetup.run(vaults, config: ConfigStore().load()) }.value
             // The Kanban boards moved from OpenPMTools' folder to the AI's vault. The first start after that moves the file.
             _ = try await Task.detached { try BoardsStore.migrate() }.value
             // Each of the owner's project notes gets an `id` line, one time, so its board stays with it through a rename.
-            // A project list or a boards file that cannot be read stops this: a wrong id would cut a card from its board.
+            // An old project list or a boards file that cannot be read stops this: a wrong id would cut a card from its board.
             _ = try await Task.detached {
                 let projects = try ConfigStore().load().projects, own = try BoardsStore().load().ownProjects
                 func same(_ project: String, _ note: String) -> Bool { VaultSetup.fileName(for: project).caseInsensitiveCompare(note) == .orderedSame }
@@ -372,10 +375,8 @@ final class DeckModel {
         } catch {
             self.error = "\(error)"
         }
-        // The terminal app of the old project list becomes the Deck's own setting, one time.
-        if Vaults.setting("terminal") == nil, Vaults.chosenFolder() != nil, let app = (try? ConfigStore().load())?.terminal {
-            try? Vaults.set("terminal", to: app.rawValue)
-        }
+        // The notes are the project list now. The old list file goes out of use, one time, and keeps a new name.
+        ConfigStore.retireOldList(vaults: vaults)
         reload()
     }
 
@@ -384,18 +385,19 @@ final class DeckModel {
         Task { await loadAgenda() }
         let vaults = vaults
         Task {
-            let (new, ids, file, pictures, themes, theme, jobs, scripts, cardsTheme, twoThemes) = await Task.detached {
+            let (new, ids, file, pictures, themes, theme, jobs, scripts, cardsTheme, twoThemes, list) = await Task.detached {
                 // The dynamic cards first, then the project cards: two levels, each in its own order.
                 let loaded = vaults.loadCards()
                 let cards = loaded.filter { !$0.isProject } + loaded.filter(\.isProject)
-                // A broken or missing project list only means no card finds its board by name.
-                let config = (try? ConfigStore().load()) ?? Config()
+                // The project list is the owner's notes.
+                let config = Config(projects: vaults.projects())
                 let ids = Dictionary(cards.compactMap { card in card.projectID(in: config).map { (card.name, $0) } }, uniquingKeysWith: { first, _ in first })
                 // A boards file that cannot be read keeps the boards as they were.
                 return (cards, ids, try? BoardsStore().load(), vaults.pictures(for: cards), vaults.themeNames(), vaults.currentTheme(), vaults.jobNames(), vaults.scriptNames(),
-                        vaults.currentTheme(top: true), vaults.usesTwoThemes())
+                        vaults.currentTheme(top: true), vaults.usesTwoThemes(), config)
             }.value
             today = Day.today()
+            if list != projectList { projectList = list }
             if let file, file != boardsFile { boardsFile = file }
             loadTrash()
             // A card that the old project list does not know can have a project of its own in the boards file, by its name.
@@ -511,7 +513,7 @@ final class DeckModel {
         let fromClaude = groups(of: card).first { $0.lines.contains { $0.row == row } }?.fromClaude ?? false
         open {
             switch resource.kind {
-            case .repo: try Launcher.openTerminal(at: resource.location, app: Vaults.terminal(config: try? ConfigStore().load()))
+            case .repo: try Launcher.openTerminal(at: resource.location, app: Vaults.terminal(config: nil))
             case .note: try Launcher.open(Vaults.obsidianURL(vault: vault(fromClaude), file: resource.location))
             default: try Launcher.open(resource.location)
             }

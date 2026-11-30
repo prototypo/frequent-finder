@@ -36,19 +36,17 @@ public enum CLI {
       ff deck folder                        show the folder of the Deck's two vaults
       ff help
 
-    A command that changes a project also changes its note in Frequent Finder Deck, in the FF Human vault.
-    Only a person at a terminal may do that. With --claude, file, repo, url and notes change only the
-    project's note in the FF Claude vault, which its card shows as "From Claude".
-
-    Config file: ~/.config/frequent-finder/projects.json (override with FF_CONFIG)
+    The projects are the notes in the Projects folder of the FF Human vault. A command that changes a
+    project changes its note. Only a person at a terminal may do that. With --claude, file, repo, url and
+    notes change only the project's note in the FF Claude vault, which its card shows as "From Claude".
     """
 
     /// Runs one command. Returns text for stdout. Saves only if the config changed.
-    /// `vaults` are the Deck's vaults: a change to a project goes to its note there too. With nil, only the
-    /// project list changes, and the `deck` commands use the vaults of this Mac.
-    /// `mayWriteOwner` says that a person at a terminal runs the command: only then an owner's note is changed.
-    public static func run(_ argv: [String], store: ConfigStore, cwd: String, vaults: Vaults? = nil,
-                           mayWriteOwner: Bool = false) throws -> String {
+    /// `store` holds the project list: the owner's notes, or a list file in a test. A store on the notes refuses a
+    /// change when no person runs the command. `vaults` is for the `deck` commands and for `--claude`: nil means the
+    /// store's vaults, else the vaults of this Mac.
+    public static func run(_ argv: [String], store: ConfigStore, cwd: String, vaults: Vaults? = nil) throws -> String {
+        let vaults = vaults ?? store.vaults
         var args = argv
         let json = takeFlag("--json", from: &args)
         let forClaude = takeFlag("--claude", from: &args)
@@ -84,88 +82,8 @@ public enum CLI {
         }
 
         // The notes first: when one cannot be written, the project list is not changed either.
-        if let vaults, config != before { try mirror(from: before, to: config, vaults: vaults, mayWriteOwner: mayWriteOwner) }
         if config != before { try store.save(config, changedFrom: before) }
-        // The Deck keeps the terminal app in its own settings, so it has it when the old project list is gone.
-        if vaults != nil, config.terminal != before.terminal, Vaults.chosenFolder() != nil { try? Vaults.set("terminal", to: config.terminal.rawValue) }
         return output
-    }
-
-    // MARK: The Deck's notes
-
-    /// A removed project's note goes to the macOS Trash, so it can come back. Tests give another place.
-    static var moveToTrash: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
-
-    /// Makes each project's note in the owner's vault follow the change to the project list: a new project gets a
-    /// note, a removed one's note goes to the macOS Trash, and a changed one's note gets the same small change.
-    /// A project with no note is left alone. Throws `ownerOnly`, before any write, when a note must change and
-    /// no person runs the command.
-    private static func mirror(from before: Config, to after: Config, vaults: Vaults, mayWriteOwner: Bool) throws {
-        let fm = FileManager.default
-        let folder = vaults.human.appendingPathComponent("Projects")
-        guard fm.fileExists(atPath: folder.path) else { return }
-        let files = ((try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == "md" }
-        /// A project's note: the one with its id, else the one with its name.
-        func note(of project: Project) -> URL? {
-            files.first { (try? String(contentsOf: $0, encoding: .utf8)).map { ProjectNote(markdown: $0).properties["id"] } == project.id.uuidString }
-                ?? files.first { $0.deletingPathExtension().lastPathComponent.caseInsensitiveCompare(VaultSetup.fileName(for: project.name)) == .orderedSame }
-        }
-        var work: [() throws -> Void] = []
-        for old in before.projects where !after.projects.contains(where: { $0.id == old.id }) {
-            if let file = note(of: old) { work.append { try moveToTrash(file) } }
-        }
-        for (index, new) in after.projects.enumerated() {
-            guard let old = before.projects.first(where: { $0.id == new.id }) else {
-                let file = folder.appendingPathComponent(VaultSetup.fileName(for: new.name) + ".md")
-                work.append { try Data(new.noteMarkdown(order: index + 1).utf8).write(to: file, options: .withoutOverwriting) }
-                continue
-            }
-            guard old != new, let file = note(of: old) else { continue }
-            work.append { try change(file, from: old, to: new, vaults: vaults) }
-        }
-        guard !work.isEmpty else { return }
-        guard mayWriteOwner else { throw FFError.ownerOnly }
-        try work.forEach { try $0() }
-    }
-
-    /// Changes one owner's note for one changed project. A new name also goes to the AI's note and to the themes.
-    // ponytail: a new project folder does not move the note's file links that were inside the old folder.
-    private static func change(_ file: URL, from old: Project, to new: Project, vaults: Vaults) throws {
-        var text = try String(contentsOf: file, encoding: .utf8)
-        if old.path != new.path { text = NoteEditor.setProperty("path", new.path.map(VaultSetup.tilde), in: text) }
-        if old.active != new.active { text = NoteEditor.setProperty("status", new.active ? "active" : "paused", in: text) }
-        func label(_ item: String) -> String {
-            (item.hasPrefix("/") ? (item as NSString).lastPathComponent : item).replacingOccurrences(of: "[", with: "(").replacingOccurrences(of: "]", with: ")")
-        }
-        for (heading, was, now) in [("Files", old.keyFiles, new.keyFiles), ("Repos", old.repos, new.repos)] {
-            for item in was where !now.contains(item) { text = NoteEditor.removeItem(target: old.fullPath(of: item), under: heading, in: text) ?? text }
-            for item in now where !was.contains(item) {
-                text = NoteEditor.addItem("[\(label(item))](\(VaultSetup.fileLink(new.fullPath(of: item))))", under: heading, in: text)
-            }
-        }
-        for url in old.urls where !new.urls.contains(url) { text = NoteEditor.removeItem(target: url.url, under: "Links", in: text) ?? text }
-        for url in new.urls where !old.urls.contains(url) {
-            text = NoteEditor.addItem("[\(label(url.title))](\(VaultSetup.linkSafe(url.url)))", under: "Links", in: text)
-        }
-        if old.notes != new.notes {
-            // Headings go two levels down, so a "## " line in the notes does not start a new group.
-            let body = new.notes.flatMap { $0.isEmpty ? nil : $0 }?.components(separatedBy: "\n")
-                .map { $0.wholeMatch(of: #/#{1,6}\s.*/#) == nil ? $0 : "##" + $0 }.joined(separator: "\n")
-            text = NoteEditor.setGroup("Notes", body: body, in: text)
-        }
-        try Data(text.utf8).write(to: file, options: .atomic)
-        guard old.name != new.name else { return }
-        let fm = FileManager.default
-        let was = file.deletingPathExtension().lastPathComponent, name = VaultSetup.fileName(for: new.name)
-        try fm.moveItem(at: file, to: file.deletingLastPathComponent().appendingPathComponent(name + ".md"))
-        // The AI's note and the theme pictures belong to the card by its name.
-        let theirs = vaults.claude.appendingPathComponent("Projects/\(was).md")
-        if fm.fileExists(atPath: theirs.path) { try? fm.moveItem(at: theirs, to: theirs.deletingLastPathComponent().appendingPathComponent(name + ".md")) }
-        for theme in (try? fm.contentsOfDirectory(at: vaults.claude.appendingPathComponent("Themes"), includingPropertiesForKeys: nil)) ?? [] where theme.pathExtension == "md" {
-            guard let themeText = try? String(contentsOf: theme, encoding: .utf8) else { continue }
-            let renamed = NoteEditor.renameGroup(was, to: name, in: themeText)
-            if renamed != themeText { try? Data(renamed.utf8).write(to: theme, options: .atomic) }
-        }
     }
 
     /// `--claude`: changes the AI's note of a card, `FF Claude/Projects/<Card Name>.md`. The card shows what is in it

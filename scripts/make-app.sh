@@ -33,14 +33,6 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
             <key>CFBundleURLSchemes</key><array><string>frequentfinder</string></array>
         </dict>
     </array>
-    <key>UTImportedTypeDeclarations</key>
-    <array>
-        <dict>
-            <key>UTTypeIdentifier</key><string>org.hyland-wood.openpmtools.project</string>
-            <key>UTTypeConformsTo</key><array><string>public.json</string></array>
-            <key>UTTypeDescription</key><string>OpenPMTools Project</string>
-        </dict>
-    </array>
 </dict>
 </plist>
 PLIST
