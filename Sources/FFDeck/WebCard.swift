@@ -38,14 +38,48 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate {
 }
 
 extension DeckModel {
-    /// The page of a web card, when it is loaded.
-    func webPage(of card: ProjectCard?) -> WebPage? { card.flatMap { webPages[$0.name] } }
+    /// The place of the tab that shows on a web card, from 0.
+    func webTab(of card: ProjectCard) -> Int { min(max(webTabChoice[card.name] ?? 0, 0), max(card.webTabs.count - 1, 0)) }
 
-    /// Loads the middle card's page when it is a web card: the first time, or again when its note has a new address.
-    /// A page loads only when its card is in the middle, so the Deck does not load every page when it starts.
+    /// A page's place in `webPages`: its card and its address, so a tab keeps its page when the note's list changes order.
+    private func pageKey(_ card: ProjectCard, _ tab: WebTab) -> String { card.name + "\n" + tab.address.absoluteString }
+
+    /// The page of the tab that shows on a web card, when it is loaded.
+    func webPage(of card: ProjectCard?) -> WebPage? {
+        guard let card else { return nil }
+        let tabs = card.webTabs
+        return tabs.isEmpty ? nil : webPages[pageKey(card, tabs[webTab(of: card)])]
+    }
+
+    /// Loads the page of the middle card's tab when it is a web card and the page is not there yet.
+    /// A page loads only when its tab shows, so the Deck does not load every page when it starts.
+    /// The page of a tab that is no longer in the note goes.
     func loadWebPage() {
-        guard let card, let home = card.webAddress, webPages[card.name]?.home != home else { return }
-        webPages[card.name] = WebPage(home: home)
+        guard let card else { return }
+        let tabs = card.webTabs
+        guard !tabs.isEmpty else { return }
+        let keys = Set(tabs.map { pageKey(card, $0) })
+        for key in webPages.keys where key.hasPrefix(card.name + "\n") && !keys.contains(key) { webPages[key] = nil }
+        let tab = tabs[webTab(of: card)]
+        if webPages[pageKey(card, tab)] == nil { webPages[pageKey(card, tab)] = WebPage(home: tab.address) }
+    }
+
+    /// A number key, Command and a number, or a click on a tab: shows that tab of the middle card. `place` is from 0.
+    func chooseWebTab(_ place: Int) {
+        guard let card, card.webTabs.indices.contains(place), place != webTab(of: card) || webPage(of: card) == nil else { return }
+        let hadKeys = pageHasKeys
+        leavePage()
+        webTabChoice[card.name] = place
+        loadWebPage()
+        // The owner was typing in a page: they type in the new one.
+        if hadKeys { DispatchQueue.main.async { [weak self] in self?.usePage() } }
+    }
+
+    /// Command-shift-] and Command-shift-[: the next tab or the one before, round the tabs.
+    func stepWebTab(_ by: Int) {
+        guard let card, card.webTabs.count > 1 else { return }
+        let count = card.webTabs.count
+        chooseWebTab(((webTab(of: card) + by) % count + count) % count)
     }
 
     /// Return, or a click in the page: the keys go to the page, so the owner can type in it.
@@ -70,23 +104,47 @@ struct WebCardBody: View {
     let isHero: Bool
 
     var body: some View {
-        let page = model.webPage(of: card)
+        let page = model.webPage(of: card), tabs = card.webTabs, shown = model.webTab(of: card)
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 4) {
                 button("chevron.left", "Back") { page?.view.goBack() }
                 button("chevron.right", "Forward") { page?.view.goForward() }
                 button("arrow.clockwise", "Load the page again") { page?.view.reload() }
-                button("house", "Go to the card's own address") { if let page { page.view.load(URLRequest(url: page.home)) } }
+                button("house", "Go to the tab's own address") { if let page { page.view.load(URLRequest(url: page.home)) } }
+                // The tabs, when the note names more than one page.
+                if tabs.count > 1 {
+                    HStack(spacing: 4) {
+                        ForEach(Array(tabs.enumerated()), id: \.offset) { place, tab in
+                            Button {
+                                model.chooseWebTab(place)
+                            } label: {
+                                Text("\(place + 1)  \(tab.name)")
+                                    .font(.system(size: 14, weight: place == shown ? .semibold : .regular))
+                                    .lineLimit(1)
+                                    .frame(maxWidth: 170)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .padding(.horizontal, 10)
+                                    .frame(height: 28)
+                                    .background(.white.opacity(place == shown ? 0.28 : 0.08), in: .rect(cornerRadius: 6))
+                                    .contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Tab \(place + 1), \(tab.name)")
+                            .accessibilityAddTraits(place == shown ? .isSelected : [])
+                        }
+                    }
+                    .padding(.leading, 10)
+                }
                 Spacer(minLength: 12)
-                Text(model.pageHasKeys && isHero ? "The keys go to the page.     ⌘esc the Deck's keys     ⌘[ back     ⌘] forward     ⌘R load again"
-                    : "⏎ or a click: type in the page     ← → card     E edit     L lightbox     esc hide")
+                Text(model.pageHasKeys && isHero ? "The keys go to the page.     ⌘esc the Deck's keys     ⌘[ ⌘] back, forward     ⌘R load again\(tabs.count > 1 ? "     ⌘1–\(tabs.count) tab" : "")"
+                    : "⏎ or a click: type in the page\(tabs.count > 1 ? "     1–\(tabs.count) tab" : "")     ← → card     E edit     L lightbox     esc hide")
                     .font(.system(size: 14))
                     .opacity(isHero ? 0.6 : 0)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
             .disabled(page == nil || !isHero)
-            if card.webAddress == nil {
+            if tabs.isEmpty {
                 Text("The `web` line of this note must be an https address. Example: `web: https://example.com`").font(.system(size: 18)).opacity(0.8)
                 Spacer(minLength: 0)
             } else if let page, isHero, !model.showsBoard, model.lightbox == nil {
@@ -99,7 +157,7 @@ struct WebCardBody: View {
                 // A side card, or a page that is not loaded yet.
                 VStack(spacing: 10) {
                     Image(systemName: "globe").font(.system(size: 44)).accessibilityHidden(true)
-                    Text(card.webAddress?.host ?? "").font(.system(size: 20))
+                    Text(tabs.indices.contains(shown) ? tabs[shown].name : "").font(.system(size: 20))
                 }
                 .opacity(0.6)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

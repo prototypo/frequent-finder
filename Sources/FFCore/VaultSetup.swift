@@ -126,6 +126,7 @@ public enum VaultSetup {
           - `updated`: when a job wrote the card. The card shows it above its title.
           - `web`: an https address, in the owner's note only. The card then shows that web page, on the top
             level of the Deck, and it is not a project. This property in a note of the AI's does nothing.
+            Each list item of that note with one https link is one more tab of the card, with the link's words as its name.
           - `id`: the project's id. The card finds its Kanban board by it, also after the note gets a new name.
             The Deck adds it to the owner's notes. Do not change it.
         - Every `## Heading` is a group on the card. Use any headings.

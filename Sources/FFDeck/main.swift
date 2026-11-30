@@ -115,6 +115,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if NSApp.isActive { NSApp.hide(nil) }
     }
 
+    /// The keys 1 to 9, for the tabs of a terminal and of a web card.
+    private static let digits = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9]
+
     /// The first Command-Q with a terminal open was pressed: the next one quits.
     private var quitAsked = false
 
@@ -160,8 +163,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             switch Int(event.keyCode) {
             case kVK_Escape: model.leavePage()
             case kVK_ANSI_R: page?.reload()
-            case kVK_ANSI_LeftBracket: page?.goBack()
-            case kVK_ANSI_RightBracket: page?.goForward()
+            // With shift: the tab before, the next tab.
+            case kVK_ANSI_LeftBracket: if event.modifierFlags.contains(.shift) { model.stepWebTab(-1) } else { page?.goBack() }
+            case kVK_ANSI_RightBracket: if event.modifierFlags.contains(.shift) { model.stepWebTab(1) } else { page?.goForward() }
+            case let key where Self.digits.contains(key): model.chooseWebTab(Self.digits.firstIndex(of: key) ?? 0)
             case kVK_ANSI_Z: page?.undoManager.map { event.modifierFlags.contains(.shift) ? $0.redo() : $0.undo() }
             case let key where edits[key] != nil: return NSApp.sendAction(edits[key]!, to: nil, from: nil)
             default: return false
@@ -176,7 +181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             // The keys with Command are the Deck's: no program in a terminal gets those.
             guard modifiers == .command else { return false }
-            let digits = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9]
+            let digits = Self.digits
             let shift = event.modifierFlags.contains(.shift)
             switch Int(event.keyCode) {
             // The Deck has no Edit menu, so it sends paste and copy to the terminal itself.
@@ -299,6 +304,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case kVK_ANSI_R: if !event.isARepeat { model.runCard() }
         case kVK_ANSI_B: model.showBigBoard()
         case kVK_ANSI_L: model.openLightbox()
+        // On a web card, a number shows that tab.
+        case let key where Self.digits.contains(key) && model.card?.kind(jobs: model.jobs) == .web:
+            model.chooseWebTab(Self.digits.firstIndex(of: key) ?? 0)
         // A project whose board was deleted gets it back.
         case kVK_ANSI_U: model.undeleteBoard()
         case kVK_ANSI_Slash, kVK_ANSI_F: model.openSearch()

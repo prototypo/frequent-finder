@@ -38,8 +38,10 @@ final class DeckModel {
     var terminals: [String: [TerminalSession]] = [:]
     /// The place of the tab that shows, for each of those cards.
     var terminalTab: [String: Int] = [:]
-    /// The loaded pages of the web cards, by card name. See WebCard.swift.
+    /// The loaded pages of the web cards' tabs, by card name and address. See WebCard.swift.
     var webPages: [String: WebPage] = [:]
+    /// The place of the tab that shows, for each web card, by card name.
+    var webTabChoice: [String: Int] = [:]
     /// The keys go to the middle card's web page, not to the Deck.
     var pageHasKeys = false
     /// What is chosen in the Lightbox. Nil when the Lightbox is not open. See LightboxView.swift.
@@ -487,7 +489,7 @@ final class DeckModel {
     func activate() {
         error = nil
         // On a web card, Return gives the keys to the page.
-        if webPage(of: card) != nil { return usePage() }
+        if card?.kind(jobs: jobs) == .web { return usePage() }
         guard rows.indices.contains(row) else { return }
         let resource = rows[row]
         // A link to a task in the Deck, on a prompt card: it shows the task on its board. Nothing outside the Deck opens.
