@@ -236,7 +236,10 @@ struct WebCardBody: View {
             }
             .disabled(page == nil || !isHero)
             if tabs.isEmpty {
-                Text("The `web` line of this note must be an https address. Example: `web: https://example.com`").font(.system(size: 18)).opacity(0.8)
+                // As written: the example is Markdown, and must show as its own text, not as a link.
+                Text(verbatim: "This note names no web page. Give it a list item with a link for each page:\n\n- [Name of the page](https://example.com)\n\nPress E, or use the gear, to open the note.")
+                    .font(.system(size: 18))
+                    .opacity(0.8)
                 Spacer(minLength: 0)
             } else if let page, isHero, !model.showsBoard, model.lightbox == nil {
                 // The page itself is here only for the middle card: a page does not turn and shrink as a side card does.
@@ -258,6 +261,7 @@ struct WebCardBody: View {
     }
 
     private var hint: String {
+        if tabs.isEmpty { return "E edit the note     ← → card     L lightbox     esc hide" }
         let tab = tabs.count > 1 ? "1–\(tabs.count) tab" : ""
         if model.pageHasKeys && isHero {
             return ["The keys go to the page.", "⌘esc the Deck's keys", "⌘\\ fill password", "⌘[ ⌘] back, forward", "⌘R load again", tab.isEmpty ? "" : "⌘" + tab,
