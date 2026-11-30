@@ -183,6 +183,7 @@ public struct Vaults: Equatable, Sendable {
     }
 
     /// The picture of each card, by card name in lower case. The Today card is "": no note can have that name.
+    /// Its group in a theme note has the title "Today".
     /// A card has, in this order: the note's own `picture` property (a path in the note's vault, or an address);
     /// the picture of its `## Card Name` group in the theme; and, on the top level only (the Today card and the
     /// cards with no note of the owner's), one of the theme's other pictures. A project card with no group has none.
@@ -197,7 +198,10 @@ public struct Vaults: Equatable, Sendable {
         // and a different one for each card while the theme has enough.
         let pool = Set(top.values).sorted { $0.path < $1.path }
         let names = ([""] + cards.filter { !$0.isProject }.map { $0.name.lowercased() }).sorted()
-        for (place, name) in names.enumerated() { pictures[name] = top[name] ?? (pool.isEmpty ? nil : pool[place % pool.count]) }
+        // The Today card has no note and so no name. Its group in a theme is `## Today`.
+        for (place, name) in names.enumerated() {
+            pictures[name] = top[name.isEmpty ? "today" : name] ?? (pool.isEmpty ? nil : pool[place % pool.count])
+        }
         for card in cards {
             let own = card.human?.properties["picture"].flatMap { Vaults.pictureURL($0, in: human) }
                 ?? card.claude?.properties["picture"].flatMap { Vaults.pictureURL($0, in: claude) }

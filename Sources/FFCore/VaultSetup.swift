@@ -190,6 +190,7 @@ public enum VaultSetup {
           `![what it is](Backgrounds/<Theme Name>/file.jpg)`, then a line with its maker, licence and source.
           A project card with no group in its theme has drawn art: colours and a symbol from its name.
           A card of the top level with no group takes one of the theme's other pictures.
+          The group for the Today card, which has no note, has the title `Today`.
           A theme with the property `pictures: none` gives no card a picture. A card's own `picture` still shows.
         - `Backgrounds/<Theme Name>/`: the picture files (`.jpg`, `.png`, `.heic`, `.webp`). Use only pictures
           the owner may use.
