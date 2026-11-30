@@ -32,6 +32,12 @@ final class DeckModel {
     private(set) var cards: [ProjectCard] = []
     /// 0 is the Today card. Card `n` is `cards[n - 1]`.
     private(set) var index = 0
+    /// The terminal of the middle card's project shows, in place of its Kanban board. See TerminalView.swift.
+    var showsTerminal = false
+    /// The terminal tabs of each project card that has a terminal now, by the card's name, in the order of their numbers.
+    var terminals: [String: [TerminalSession]] = [:]
+    /// The place of the tab that shows, for each of those cards.
+    var terminalTab: [String: Int] = [:]
     /// What is chosen in the Lightbox. Nil when the Lightbox is not open. See LightboxView.swift.
     var lightbox: LightboxChoice?
     /// The card that was in the middle of the other level when the owner left it. See `level(of:)`.

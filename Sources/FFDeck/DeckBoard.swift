@@ -201,6 +201,7 @@ extension DeckModel {
     }
 
     func hideBoard() {
+        hideTerminal()
         showsBoard = false
         bigBoard = false
         boardUnderBig = nil

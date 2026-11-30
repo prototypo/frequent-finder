@@ -247,6 +247,16 @@ private func tempVaults() throws -> Vaults {
     try Vaults.choose(home.appendingPathComponent("My Files/Deck"), settings: settings)
     #expect(Vaults.terminal(settings: settings, config: nil) == .iterm)
     #expect(Vaults.chosenFolder(settings: settings)?.path == home.path + "/My Files/Deck")
+    // A new terminal in the Deck runs the owner's start command, with a session name for the project and the tab.
+    #expect(Vaults.terminalStart(project: "Work", tab: 1, settings: settings) == nil)
+    try Vaults.set("terminalStart", to: "herdr --session {session}", settings: settings)
+    #expect(Vaults.terminalStart(project: "Frequent Finder", tab: 1, settings: settings) == "herdr --session frequent-finder")
+    #expect(Vaults.terminalStart(project: "Today's Daily Briefing", tab: 3, settings: settings) == "herdr --session today-s-daily-briefing-3")
+    // The name has only small letters, digits and "-": nothing that a shell reads in a special way.
+    #expect(Vaults.sessionName(project: "a; rm -rf ~ $(x) `y` \"z\"", tab: 1) == "a-rm-rf-x-y-z")
+    #expect(Vaults.sessionName(project: "日本", tab: 2) == "project-2")
+    try Vaults.set("terminalStart", to: nil, settings: settings)
+
     // With no value of its own, the Deck uses the terminal of the old project list, else Terminal.
     try Vaults.set("terminal", to: nil, settings: settings)
     #expect(Vaults.terminal(settings: settings, config: Config(terminal: .iterm)) == .iterm)

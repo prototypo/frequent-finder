@@ -1,40 +1,51 @@
 import FFCore
 import SwiftUI
 
-/// What is chosen in the Lightbox: a card, or the Kanban board of a project card.
+/// What is chosen in the Lightbox: a card, the Kanban board of a project card, or the terminal below that board.
 struct LightboxChoice: Equatable {
     /// The card's place in the ring. 0 is the Today card.
     var index: Int
     var board = false
+    /// The project's terminal. `board` is true too: the terminal is below the board.
+    var terminal = false
 }
 
 extension DeckModel {
     /// Opens the Lightbox with the thing that shows now chosen.
     func openLightbox() {
         error = nil
-        lightbox = LightboxChoice(index: index, board: showsBoard && !bigBoard)
+        lightbox = LightboxChoice(index: index, board: showsBoard && !bigBoard, terminal: showsTerminal)
     }
 
     /// The arrows in the Lightbox. Left and right stay on one level. Up and down change the level:
-    /// a card of the top level, a project card, that project's board.
+    /// a card of the top level, a project card, that project's board, that project's terminal.
     func moveLightbox(dx: Int, dy: Int) {
         guard var choice = lightbox else { return }
         func hasBoard(_ i: Int) -> Bool { i > 0 && board(of: cards[i - 1]) != nil }
+        func hasTerminal(_ i: Int) -> Bool { hasBoard(i) && openTerminals.contains(cards[i - 1].name) }
         if dx != 0 {
             let places = level(of: choice.index)
             repeat {
                 choice.index = places.lowerBound + ((choice.index - places.lowerBound + dx) % places.count + places.count) % places.count
-                // On the level of the boards, a project with no board is not a place to stop.
-            } while choice.board && !hasBoard(choice.index) && choice.index != lightbox?.index
+                // On the level of the boards, a project with no board is not a place to stop. The same for the terminals.
+            } while (choice.terminal ? !hasTerminal(choice.index) : choice.board && !hasBoard(choice.index)) && choice.index != lightbox?.index
         } else if dy > 0 {
             if choice.index < firstProject {
                 guard firstProject < count else { return }
                 choice.index = middle(ofLevelOf: firstProject)
-            } else if hasBoard(choice.index) {
-                choice.board = true
+            } else if !choice.board {
+                choice.board = hasBoard(choice.index)
+            } else if hasTerminal(choice.index) {
+                choice.terminal = true
             }
         } else if dy < 0 {
-            if choice.board { choice.board = false } else if choice.index >= firstProject { choice.index = middle(ofLevelOf: 0) }
+            if choice.terminal {
+                choice.terminal = false
+            } else if choice.board {
+                choice.board = false
+            } else if choice.index >= firstProject {
+                choice.index = middle(ofLevelOf: 0)
+            }
         }
         lightbox = choice
     }
@@ -45,6 +56,7 @@ extension DeckModel {
         lightbox = nil
         go(to: choice.index)
         if choice.board { showBoard() }
+        if choice.terminal { showTerminal() }
     }
 }
 
@@ -62,12 +74,13 @@ struct LightboxView: View {
                         ForEach(0..<model.firstProject, id: \.self) { tile($0) }
                     }
                     if model.firstProject < model.count {
-                        heading("Projects, and the Kanban board of each").padding(.top, 14)
+                        heading("Projects, with the Kanban board and the terminal of each").padding(.top, 14)
                         LazyVGrid(columns: columns, alignment: .leading, spacing: 18) {
                             ForEach(model.firstProject..<model.count, id: \.self) { i in
                                 VStack(spacing: 3) {
                                     tile(i)
                                     boardTile(i)
+                                    terminalTile(i)
                                 }
                             }
                         }
@@ -152,6 +165,36 @@ struct LightboxView: View {
             .accessibilityAddTraits(chosen ? .isSelected : [])
         } else {
             Text("No board").font(.system(size: 11)).opacity(0.35).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10).frame(height: 40)
+        }
+    }
+
+    /// The terminal below a project's board, when the owner opened one. A project with no terminal has no tile.
+    @ViewBuilder
+    private func terminalTile(_ i: Int) -> some View {
+        let card = model.cards[i - 1]
+        if model.openTerminals.contains(card.name), model.board(of: card) != nil {
+            let choice = LightboxChoice(index: i, board: true, terminal: true)
+            let chosen = model.lightbox == choice
+            Button {
+                model.leaveLightbox(to: choice)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "terminal").accessibilityHidden(true)
+                    let tabs = model.terminals[card.name]?.count ?? 1
+                    Text(tabs == 1 ? "Terminal" : "Terminal  ·  \(tabs) tabs")
+                    Spacer(minLength: 0)
+                }
+                .font(.system(size: 11))
+                .padding(.horizontal, 10)
+                .frame(maxWidth: .infinity)
+                .frame(height: 26)
+                .background(Color(white: 0.1), in: .rect(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.white, lineWidth: chosen ? 3 : 0))
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Terminal of \(card.name)")
+            .accessibilityAddTraits(chosen ? .isSelected : [])
         }
     }
 }

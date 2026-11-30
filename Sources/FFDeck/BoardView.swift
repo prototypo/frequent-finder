@@ -161,7 +161,7 @@ struct BoardCard: View {
                     if columns.isEmpty { Text("No project has a board yet.").font(.title2).opacity(0.8).frame(maxWidth: .infinity, maxHeight: .infinity) }
                 }
                 Text(isBig ? "↑ ↓ ← → choose     ⇧← ⇧→ move     ⏎ edit     D done     N new     ⌫ delete     U undelete     / search     B or esc back"
-                     : "↑ ↓ ← → choose     ⇧← ⇧→ move     ⏎ edit     D done     N new     ⌫ delete     U undelete     C column     / search     B big board     ⇧⌫ delete board     ⇧↑ card")
+                     : "↑ ↓ ← → choose     ⇧← ⇧→ move     ⏎ edit     D done     N new     ⌫ delete     U undelete     C column     / search     B big board     ⇧⌫ delete board     ⇧↑ card     ⇧↓ terminal")
                     .font(.system(size: 14))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
