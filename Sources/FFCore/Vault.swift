@@ -57,6 +57,22 @@ public struct Vaults: Equatable, Sendable {
         try set("vaults", to: VaultSetup.tilde(folder.standardizedFileURL.path), settings: settings)
     }
 
+    /// The command that a new terminal in the Deck runs first: the Deck's own setting `terminalStart`, with the
+    /// tab's session name in place of `{session}`. Example: "herdr --session {session}". Nil when there is no such
+    /// setting: a plain shell. The setting is the owner's own file, never a vault, where an AI session can write.
+    public static func terminalStart(project: String, tab: Int, settings: URL = settingsURL) -> String? {
+        guard let command = setting("terminalStart", settings: settings)?.trimmingCharacters(in: .whitespaces), !command.isEmpty else { return nil }
+        return command.replacingOccurrences(of: "{session}", with: sessionName(project: project, tab: tab))
+    }
+
+    /// A name for a program that keeps sessions, such as herdr or tmux: the project's name in small letters, digits
+    /// and "-", then the tab's number from the second tab on. "Frequent Finder", tab 2, is "frequent-finder-2".
+    /// It has no character that a shell reads in a special way.
+    public static func sessionName(project: String, tab: Int) -> String {
+        let words = project.lowercased().split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }.joined(separator: "-")
+        return (words.isEmpty ? "project" : words) + (tab > 1 ? "-\(tab)" : "")
+    }
+
     /// The terminal app for "open in a terminal": the Deck's own setting, else the one of the old project list.
     public static func terminal(settings: URL = settingsURL, config: Config?) -> TerminalApp {
         setting("terminal", settings: settings).flatMap(TerminalApp.init(rawValue:)) ?? config?.terminal ?? .terminal

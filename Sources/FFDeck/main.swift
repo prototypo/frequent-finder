@@ -105,6 +105,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.setFrame(screen.frame, display: true)
         panel.orderFrontRegardless()
         panel.makeKey()
+        model.focusTerminal()
         model.reload()
     }
 
@@ -113,6 +114,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Opening the app again does make it active; hiding gives the front back to the last app.
         if NSApp.isActive { NSApp.hide(nil) }
     }
+
+    /// The first Command-Q with a terminal open was pressed: the next one quits.
+    private var quitAsked = false
 
     /// True when the event was used.
     private func handle(_ event: NSEvent) -> Bool {
@@ -129,7 +133,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return true
         }
         let modifiers = event.modifierFlags.intersection([.command, .option, .control])
-        if modifiers == .command, event.keyCode == kVK_ANSI_Q { NSApp.terminate(nil) }
+        if modifiers == .command, event.keyCode == kVK_ANSI_Q {
+            // A terminal can have work in it that ends with the Deck: the first Command-Q only asks.
+            if model.terminals.isEmpty || quitAsked { NSApp.terminate(nil) }
+            quitAsked = true
+            let count = model.terminals.values.map(\.count).reduce(0, +)
+            model.error = "\(count == 1 ? "1 terminal is" : "\(count) terminals are") open. Press ⌘Q again to quit and end \(count == 1 ? "it" : "them")."
+            return true
+        }
+        quitAsked = false
+        if model.showsTerminal {
+            // The terminal takes every key, Esc too. Only shift-up comes out: it goes back to the board.
+            if modifiers.isEmpty, event.modifierFlags.contains(.shift), event.keyCode == kVK_UpArrow {
+                model.hideTerminal()
+                return true
+            }
+            // The keys with Command are the Deck's: no program in a terminal gets those.
+            guard modifiers == .command else { return false }
+            let digits = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9]
+            let shift = event.modifierFlags.contains(.shift)
+            switch Int(event.keyCode) {
+            // The Deck has no Edit menu, so it sends paste and copy to the terminal itself.
+            case kVK_ANSI_V: return NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil)
+            case kVK_ANSI_C: return NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil)
+            case kVK_ANSI_T: model.addTerminalTab()
+            case kVK_ANSI_W: if !event.isARepeat { model.closeTerminalTab() }
+            case kVK_ANSI_RightBracket where shift: model.stepTerminalTab(1)
+            case kVK_ANSI_LeftBracket where shift: model.stepTerminalTab(-1)
+            case let key where digits.contains(key): model.chooseTerminalTab(digits.firstIndex(of: key) ?? 0)
+            default: return false
+            }
+            return true
+        }
         guard modifiers.isEmpty else { return false }
         // The Big Board's "new task" panel: up and down change the project. Its field takes the other keys.
         if model.bigBoard, model.newTaskTitle != nil, [kVK_UpArrow, kVK_DownArrow].contains(Int(event.keyCode)) {
@@ -204,7 +239,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             switch Int(event.keyCode) {
             case kVK_LeftArrow: shift ? model.moveTask(-1) : model.chooseTask(dx: -1, dy: 0)
             case kVK_RightArrow: shift ? model.moveTask(1) : model.chooseTask(dx: 1, dy: 0)
-            case kVK_DownArrow: if !shift { model.chooseTask(dx: 0, dy: 1) }
+            // Shift-down goes one more level down: the project's terminal.
+            case kVK_DownArrow: shift ? model.showTerminal() : model.chooseTask(dx: 0, dy: 1)
             case kVK_UpArrow: shift ? model.closeBoard() : model.chooseTask(dx: 0, dy: -1)
             case kVK_ANSI_D: model.finishTask()
             case kVK_ANSI_N: model.startTask()

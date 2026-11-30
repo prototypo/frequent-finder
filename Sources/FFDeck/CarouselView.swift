@@ -70,10 +70,23 @@ struct RootView: View {
                         .frame(width: width * 0.86, height: height * 0.8)
                         .clipShape(.rect(cornerRadius: 16))
                         .shadow(color: .black.opacity(0.5), radius: 40, x: 16, y: 30)
-                        .offset(y: model.showsBoard && !model.bigBoard ? 0 : height)
-                        .opacity(model.showsBoard && !model.bigBoard ? 1 : 0)
+                        // The board goes up and out when the terminal comes up from below.
+                        .offset(y: model.showsTerminal ? -height : model.showsBoard && !model.bigBoard ? 0 : height)
+                        .opacity(model.showsBoard && !model.bigBoard && !model.showsTerminal ? 1 : 0)
                         .zIndex(3)
                         .id("board \(model.index)")
+                    // The project's terminal is one level below its board. It is here only when it was opened.
+                    if let name = model.card?.name, let tabs = model.terminals[name], let shown = model.terminal(of: name) {
+                        TerminalCard(name: name, tabs: tabs, shown: shown)
+                            .frame(width: width * 0.86, height: height * 0.8)
+                            .clipShape(.rect(cornerRadius: 16))
+                            .shadow(color: .black.opacity(0.5), radius: 40, x: 16, y: 30)
+                            .offset(y: model.showsTerminal ? 0 : height)
+                            .opacity(model.showsTerminal ? 1 : 0)
+                            .allowsHitTesting(model.showsTerminal)
+                            .zIndex(3)
+                            .id("terminal \(name)")
+                    }
                 } else if !model.onProjects {
                     // The top level: a tab says that the project cards are one level down.
                     if model.firstProject < model.count {
@@ -147,6 +160,7 @@ struct RootView: View {
             .animation(glide, value: model.index)
             .animation(glide, value: model.showsBoard)
             .animation(glide, value: model.bigBoard)
+            .animation(glide, value: model.showsTerminal)
             .animation(glide, value: model.lightbox != nil)
         }
         .ignoresSafeArea()
