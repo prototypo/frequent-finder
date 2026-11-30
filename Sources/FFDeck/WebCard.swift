@@ -14,8 +14,7 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     init(home: URL) {
         self.home = home
         let configuration = WKWebViewConfiguration()
-        // Sites look for "Safari" in the browser's name. Without it some say that the browser is not supported.
-        configuration.applicationNameForUserAgent = "Version/18.0 Safari/605.1.15"
+        configuration.applicationNameForUserAgent = Self.browserName
         view = WKWebView(frame: NSRect(x: 0, y: 0, width: 900, height: 560), configuration: configuration)
         super.init()
         view.navigationDelegate = self
@@ -23,6 +22,16 @@ final class WebPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         view.allowsBackForwardNavigationGestures = true
         view.load(URLRequest(url: home))
     }
+
+    /// The end of the browser's name that a page sees: "Version/27.2 Safari/605.1.15". Sites look for "Safari" in
+    /// it, and for a version that is not old; without them some say that the browser is not supported.
+    /// The version is that of Safari on this Mac: the page runs in the same WebKit as Safari does.
+    static let browserName: String = {
+        let safari = Bundle(path: "/Applications/Safari.app")?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        // ponytail: with no Safari to read, a version that was new when this was written.
+        let version = safari.flatMap { $0.wholeMatch(of: #/[0-9]+(\.[0-9]+)*/#) == nil ? nil : $0 } ?? "27.0"
+        return "Version/\(version) Safari/605.1.15"
+    }()
 
     /// Only web pages. A link to another kind of address, such as a file or another app, does not open.
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {

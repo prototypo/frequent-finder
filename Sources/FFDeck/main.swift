@@ -4,6 +4,7 @@ import Carbon.HIToolbox
 import FFCore
 import PMTCore
 import SwiftUI
+import WebKit
 
 /// A borderless panel takes keys only if it says it can.
 final class OverlayPanel: NSPanel {
