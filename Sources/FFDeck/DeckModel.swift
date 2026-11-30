@@ -105,6 +105,8 @@ final class DeckModel {
     var today = Day.today()
     /// Today's events, for the first card. Nil when the app may not read the calendars. See `loadAgenda`.
     var agenda: [AgendaItem]?
+    /// Tomorrow's events, for the first card.
+    var tomorrow: [AgendaItem]?
     @ObservationIgnored let calendars = EKEventStore()
     /// The names of all themes, and the current one. A theme gives each card its picture; see `Vaults.themePictures`.
     private(set) var themes: [String] = []
