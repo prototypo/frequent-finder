@@ -5,9 +5,10 @@ import PMTCore
 do {
     // The boards moved from OpenPMTools' folder to the vault. The first run after that moves the file.
     try BoardsStore.migrate()
-    // The Deck's cards name the projects. `$PMT_CONFIG` is for tests and other files: then the vault is not read.
-    let cards = ProcessInfo.processInfo.environment["PMT_CONFIG"] == nil ? Vaults.standard.loadCards() : []
-    let output = try PMTCLI.run(Array(CommandLine.arguments.dropFirst()), store: BoardsStore(), ffStore: ConfigStore(), cards: cards)
+    // The projects are the owner's notes. `pmt` only reads them. The cards are for the word "card" in `pmt projects`.
+    let vaults = Vaults.standard
+    let output = try PMTCLI.run(Array(CommandLine.arguments.dropFirst()), store: BoardsStore(),
+                                ffStore: ConfigStore(vaults: vaults, mayWriteOwner: false), cards: vaults.loadCards())
     if !output.isEmpty { print(output) }
 } catch PMTError.usage(let text) {
     FileHandle.standardError.write(Data((text + "\n").utf8))

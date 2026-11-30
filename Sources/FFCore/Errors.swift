@@ -15,7 +15,6 @@ public enum FFError: Error, Equatable, CustomStringConvertible, LocalizedError {
     case badURL(String)
     case launchFailed(String)
     case notLinkable(String)
-    case linkedSelf(String)
     case ownerOnly
 
     public var description: String {
@@ -35,7 +34,6 @@ public enum FFError: Error, Equatable, CustomStringConvertible, LocalizedError {
         case .badURL(let url): "Not a valid http, https or file URL: \(url)"
         case .launchFailed(let detail): "Could not open: \(detail)"
         case .notLinkable(let name): "\(name) cannot open project links."
-        case .linkedSelf(let name): "\(name) is this app."
         }
     }
 

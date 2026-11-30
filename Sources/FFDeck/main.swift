@@ -17,8 +17,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var lastScroll = Date.distantPast
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Non-activating: the panel takes keys without making this the active app, which macOS can refuse
-        // an app with no Dock icon. The app that was in front stays in front when the panel goes away.
+        // The Deck is a normal app: it is in the task switcher and in the Dock, and it is the active app while its
+        // panel shows. When the panel hides, the app hides, and the app that was in front before is in front again.
         panel = OverlayPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.level = NSWindow.Level(NSWindow.Level.mainMenu.rawValue + 1)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -46,9 +46,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: model.calendars, queue: .main) { [model] _ in
                 Task { await model.loadAgenda() }
             }
+            isReady = true
             show()
         }
     }
+
+    /// The first setup is done: the app may show its panel when the owner comes to it with the task switcher.
+    private var isReady = false
 
     /// Asks the owner for the folder of the two vaults when nothing says where they are, and keeps the answer.
     /// The folder can be in Dropbox or iCloud Drive, or only on this Mac. False when the app has no folder to work in.
@@ -110,9 +114,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.usePage()
     }
 
-    /// The Deck is the active app again after the Passwords window: its window takes the keys again.
+    /// The Deck is the active app again. After the Passwords window, its panel takes the keys again.
+    /// After the task switcher or the Dock brought a hidden Deck to the front, the panel shows.
     func applicationDidBecomeActive(_ notification: Notification) {
-        if waitsForPasswords, panel.isVisible { panel.makeKey() }
+        if waitsForPasswords, panel.isVisible {
+            panel.makeKey()
+        } else if isReady, !panel.isVisible {
+            show()
+        }
+    }
+
+    /// Quit from the Dock, the menu or Command-Q. A terminal can have work in it that ends with the Deck: the first
+    /// time only asks, with the Deck in view.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if model.terminals.isEmpty || quitAsked { return .terminateNow }
+        quitAsked = true
+        let count = model.terminals.values.map(\.count).reduce(0, +)
+        if isReady, !panel.isVisible { show() }
+        model.error = "\(count == 1 ? "1 terminal is" : "\(count) terminals are") open. Press ⌘Q again to quit and end \(count == 1 ? "it" : "them")."
+        return .terminateCancel
     }
 
     /// macOS shows its Passwords window for a web page now. See `fillPassword`.
@@ -125,14 +145,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.setFrame(screen.frame, display: true)
         panel.orderFrontRegardless()
         panel.makeKey()
+        // The active app, so the task switcher shows the Deck as the app in front.
+        if !NSApp.isActive { NSApp.activate() }
         model.focusTerminal()
         model.reload()
     }
 
     func hide() {
         panel.orderOut(nil)
-        // Opening the app again does make it active; hiding gives the front back to the last app.
-        if NSApp.isActive { NSApp.hide(nil) }
+        // The app hides too. That gives the front back to the last app, and macOS does not bring a hidden app to the
+        // front by itself when another app quits. The task switcher and the Dock show the Deck again.
+        NSApp.hide(nil)
     }
 
     /// Gives the app an Edit menu. No one sees it: the Deck has no menu bar. But macOS adds its own items to an
@@ -149,6 +172,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let main = NSMenu()
         let app = NSMenuItem()
         app.submenu = NSMenu(title: "Frequent Finder Deck")
+        app.submenu?.addItem(withTitle: "Hide Frequent Finder Deck", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.submenu?.addItem(withTitle: "Quit Frequent Finder Deck", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         main.addItem(app)
         let item = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
         item.submenu = edit
@@ -255,11 +280,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         syncPageKeys()
         let modifiers = event.modifierFlags.intersection([.command, .option, .control])
         if modifiers == .command, event.keyCode == kVK_ANSI_Q {
-            // A terminal can have work in it that ends with the Deck: the first Command-Q only asks.
-            if model.terminals.isEmpty || quitAsked { NSApp.terminate(nil) }
-            quitAsked = true
-            let count = model.terminals.values.map(\.count).reduce(0, +)
-            model.error = "\(count == 1 ? "1 terminal is" : "\(count) terminals are") open. Press ⌘Q again to quit and end \(count == 1 ? "it" : "them")."
+            // `applicationShouldTerminate` asks first when a terminal is open.
+            NSApp.terminate(nil)
             return true
         }
         quitAsked = false
@@ -504,7 +526,8 @@ if CommandLine.arguments.contains("--jobs") {
 MainActor.assumeIsolated {
     let delegate = AppDelegate()
     NSApplication.shared.delegate = delegate
-    // No Dock icon, the same as the bundle's LSUIElement, so `swift run` behaves like the app.
-    NSApplication.shared.setActivationPolicy(.accessory)
+    // A normal app: it is in the task switcher and in the Dock. The bundle itself says LSUIElement, so the run with
+    // `--jobs` above, which launchd starts each morning, shows no Dock icon. This line makes the app with a window normal.
+    NSApplication.shared.setActivationPolicy(.regular)
     NSApplication.shared.run()
 }

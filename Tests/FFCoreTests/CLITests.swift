@@ -199,14 +199,16 @@ private struct Env {
         try fm.createDirectory(atPath: folder, withIntermediateDirectories: true)
     }
     try "x".write(toFile: env.dir + "/work/docs/plan.md", atomically: true, encoding: .utf8)
-    CLI.moveToTrash = { try fm.moveItem(at: $0, to: URL(fileURLWithPath: env.dir + "/Trash/" + $0.lastPathComponent)) }
-    @discardableResult func owner(_ args: String...) throws -> String { try CLI.run(args, store: env.store, cwd: env.dir, vaults: vaults, mayWriteOwner: true) }
-    func ai(_ args: String...) throws -> String { try CLI.run(args, store: env.store, cwd: env.dir, vaults: vaults, mayWriteOwner: false) }
+    Vaults.moveToTrash = { try FileManager.default.moveItem(at: $0, to: $0.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Trash/" + $0.lastPathComponent)) }
+    // The project list is the notes. The owner at a terminal may change them; an AI session may only read them.
+    let list = ConfigStore(vaults: vaults, mayWriteOwner: true)
+    @discardableResult func owner(_ args: String...) throws -> String { try CLI.run(args, store: list, cwd: env.dir) }
+    func ai(_ args: String...) throws -> String { try CLI.run(args, store: ConfigStore(vaults: vaults, mayWriteOwner: false), cwd: env.dir) }
     func text(_ name: String, in vault: URL? = nil) throws -> String { try String(contentsOfFile: (vault?.path ?? vaults.human.path) + "/Projects/\(name).md", encoding: .utf8) }
 
     // A new project gets a note, with its id and its folder.
     try owner("add", "work", "--name", "Work")
-    let id = try env.store.load().projects[0].id
+    let id = try list.load().projects[0].id
     let head = "---\ntype: project\nid: \(id.uuidString)\nstatus: active\norder: 1\npath: \(VaultSetup.tilde(env.dir + "/work"))\n---\n"
     #expect(try text("Work") == head)
 
@@ -227,11 +229,11 @@ private struct Env {
     #expect(try text("Work") == "---\ntype: project\nid: \(id.uuidString)\nstatus: active\norder: 1\n---\nMy own line.\n## Files\n## Links\n")
 
     // An AI session may not change the owner's note: nothing changes, also not the project list.
-    let before = try text("Work"), listBefore = try env.store.load()
+    let before = try text("Work"), listBefore = try list.load()
     #expect(throws: FFError.ownerOnly) { try ai("url", "add", "Work", "https://example.com") }
     #expect(throws: FFError.ownerOnly) { try ai("rename", "Work", "Other") }
     #expect(throws: FFError.ownerOnly) { try ai("add", "--name", "From an AI") }
-    #expect(try text("Work") == before && env.store.load() == listBefore)
+    #expect(try text("Work") == before && list.load() == listBefore)
     #expect(try ai("list").hasPrefix("Work"))
 
     // With --claude it changes only the AI's note of the card.
@@ -243,7 +245,7 @@ private struct Env {
     #expect(try ai("url", "remove", "Work", "https://example.com/x", "--claude") == "")
     #expect(throws: FFError.noSuchProject("Nothing")) { try ai("url", "add", "Nothing", "https://example.com", "--claude") }
     #expect(throws: FFError.usage(CLI.usage)) { try ai("rename", "Work", "Other", "--claude") }
-    #expect(try text("Work") == before && env.store.load() == listBefore)
+    #expect(try text("Work") == before && list.load() == listBefore)
 
     // A new name: the note, the AI's note and the theme's group all get it. The id stays.
     try "## Work\n![p](a.jpg)\n\n## Else\n".write(toFile: vaults.claude.path + "/Themes/Art.md", atomically: true, encoding: .utf8)
@@ -252,8 +254,11 @@ private struct Env {
     #expect(try text("Play- time").contains("id: \(id.uuidString)"))
     #expect(try String(contentsOfFile: vaults.claude.path + "/Themes/Art.md", encoding: .utf8) == "## Play- time\n![p](a.jpg)\n\n## Else\n")
 
+    // The project's name is its note's file name, so a character that a file name cannot have is "-".
+    #expect(try list.load().projects.map(\.name) == ["Play- time"])
+
     // A removed project: its note goes to the Trash, not away.
-    try owner("remove", "Play: time")
+    try owner("remove", "Play- time")
     #expect(!fm.fileExists(atPath: notes + "/Play- time.md") && fm.fileExists(atPath: env.dir + "/Trash/Play- time.md"))
-    #expect(try env.store.load().projects.isEmpty)
+    #expect(try list.load().projects.isEmpty)
 }

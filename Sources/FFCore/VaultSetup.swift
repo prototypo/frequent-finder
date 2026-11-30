@@ -153,7 +153,9 @@ public enum VaultSetup {
 
         ## Layout
 
-        - `Projects/`: one note per project.
+        - `Projects/`: one note per project. These notes are the project list of Frequent Finder, of
+          Frequent Finder Deck and of the `ff` and `pmt` commands. The two apps, and `ff` when the owner runs it at
+          a terminal, change a note when the owner changes a project.
         - `Templates/Project.md`: the shape of a project note.
         - `Web/`: the owner's web cards, one note for each. The note's `web` line is an https address, and the card
           shows that page. Each list item with one https link is one more tab. Only the owner puts a note here.

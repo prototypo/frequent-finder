@@ -5,9 +5,11 @@ import Observation
 
 @MainActor @Observable
 final class AppModel {
-    let store = ConfigStore()
+    /// The projects are the notes in `Projects/` of the owner's vault, the same ones Frequent Finder Deck shows.
+    /// This app is a tool of the owner's, so it may change those notes.
+    let store = ConfigStore(vaults: .standard, mayWriteOwner: true)
     private(set) var config = Config()
-    /// Set when projects.json cannot be read. Edits are blocked so the file is never overwritten.
+    /// Set when the project notes cannot be set up or read.
     private(set) var loadError: String?
     /// The project selected in Settings, by name. Here so a project window can choose it.
     var settingsSelection: String?
@@ -17,7 +19,7 @@ final class AppModel {
     var error: String?
     /// Git status by project path. Missing = not a git repo, or not checked yet.
     private(set) var git: [String: GitStatus] = [:]
-    @ObservationIgnored private var watcher: DispatchSourceFileSystemObject?
+    @ObservationIgnored private var watcher: FSEventStreamRef?
     @ObservationIgnored private var timer: Timer?
     /// The All Projects window while it is open, so the menu can bring it to the front.
     @ObservationIgnored weak var allProjectsWindow: NSWindow?
@@ -25,6 +27,7 @@ final class AppModel {
     /// A menu cannot run code when it opens, so git status refreshes on load, every
     /// minute, and whenever one of our windows comes to the front.
     init() {
+        setUp()
         reload()
         watch()
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
@@ -35,10 +38,24 @@ final class AppModel {
         }
     }
 
+    /// The first start on a Mac: makes the two vaults when they are not there, with a note for each project of the
+    /// old list. Then the old list file goes out of use: the notes are the list.
+    private func setUp() {
+        guard let vaults = store.vaults else { return }
+        do {
+            try VaultSetup.run(vaults, config: ConfigStore().load())
+            ConfigStore.retireOldList(vaults: vaults)
+        } catch {
+            setUpError = "The project notes are not set up: \(error). Start Frequent Finder Deck one time: it asks where the notes go."
+        }
+    }
+
+    @ObservationIgnored private var setUpError: String?
+
     func reload() {
         do {
             config = try store.load()
-            loadError = nil
+            loadError = setUpError
         } catch {
             loadError = "\(error)"
         }
@@ -104,27 +121,24 @@ final class AppModel {
         }
     }
 
-    /// Watches the config folder so the display follows atomic saves (ours and the CLI's).
-    // ponytail: display misses editors that write projects.json in place; harmless, since update() re-reads before saving.
+    /// Reads the projects again when a note changes: in this app, in the Deck, in Obsidian or with `ff`.
+    /// It watches the files of the owner's vault and the Deck's settings, so it also sees a note that is saved in place.
     private func watch() {
-        let dir = store.url.deletingLastPathComponent()
-        do {
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        } catch {
-            self.error = "Cannot watch \(dir.path) for changes: \(error)"
+        guard let vaults = store.vaults else { return }
+        let callback: FSEventStreamCallback = { _, info, _, _, _, _ in
+            guard let info else { return }
+            let model = Unmanaged<AppModel>.fromOpaque(info).takeUnretainedValue()
+            MainActor.assumeIsolated { model.reload() }
+        }
+        var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
+        let paths = [vaults.human.path, Vaults.settingsURL.deletingLastPathComponent().path] as CFArray
+        guard let stream = FSEventStreamCreate(nil, callback, &context, paths, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.5,
+                                               FSEventStreamCreateFlags(kFSEventStreamCreateFlagNoDefer | kFSEventStreamCreateFlagFileEvents)) else {
+            error = "Cannot watch \(vaults.human.path) for changes."
             return
         }
-        let fd = open(dir.path, O_EVTONLY)
-        guard fd >= 0 else {
-            error = "Cannot watch \(dir.path) for changes: \(String(cString: strerror(errno)))"
-            return
-        }
-        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: .write, queue: .main)
-        source.setEventHandler { [weak self] in
-            MainActor.assumeIsolated { self?.reload() }
-        }
-        source.setCancelHandler { close(fd) }
-        source.resume()
-        watcher = source
+        FSEventStreamSetDispatchQueue(stream, .main)
+        FSEventStreamStart(stream)
+        watcher = stream
     }
 }

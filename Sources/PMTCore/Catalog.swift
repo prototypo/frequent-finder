@@ -40,8 +40,8 @@ public struct Catalog: Sendable {
         return first
     }
 
-    /// Never writes: a missing file is empty with no error; a broken one is empty plus the error text.
-    public static func loadFrequentFinder(_ store: ConfigStore = ConfigStore()) -> (config: FFCore.Config, error: String?) {
+    /// The owner's projects. Never writes: a list that cannot be read is empty, with the error text.
+    public static func loadFrequentFinder(_ store: ConfigStore) -> (config: FFCore.Config, error: String?) {
         do { return (try store.load(), nil) }
         catch { return (FFCore.Config(), "\(error)") }
     }

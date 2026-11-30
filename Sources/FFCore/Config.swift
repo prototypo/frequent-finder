@@ -87,41 +87,34 @@ public struct Project: Codable, Hashable, Sendable {
     }
 }
 
+/// The project list with the terminal app: what `ff`, `pmt` and the apps work with. It is read from the owner's
+/// notes and written back to them; see `ConfigStore`. The old list file, `projects.json`, has the same shape.
 public struct Config: Codable, Equatable, Sendable {
     public var terminal: TerminalApp
     public var projects: [Project]
-    /// Apps that get an "Open in" button on every project.
-    public var linkedApps: [LinkedApp]
-    /// Per-field edit stamps for sync. See `Config.stamped`.
-    public var stamps: Stamps = [:]
-    /// Deleted project keys to deletion time, so a sync does not bring them back.
-    public var deleted: Tombstones = [:]
 
-    public init(terminal: TerminalApp = .terminal, projects: [Project] = [], linkedApps: [LinkedApp] = []) {
+    public init(terminal: TerminalApp = .terminal, projects: [Project] = []) {
         self.terminal = terminal
         self.projects = projects
-        self.linkedApps = linkedApps
     }
 
-    enum CodingKeys: String, CodingKey { case terminal, projects, linkedApps, stamps, deleted }
+    enum CodingKeys: String, CodingKey { case terminal, projects }
 
-    /// Empty `stamps` and `deleted` are left out, so an old file saves as it was.
-    public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(terminal, forKey: .terminal)
-        try c.encode(projects, forKey: .projects)
-        try c.encode(linkedApps, forKey: .linkedApps)
-        if !stamps.isEmpty { try c.encode(stamps, forKey: .stamps) }
-        if !deleted.isEmpty { try c.encode(deleted, forKey: .deleted) }
-    }
-
+    /// An old list file can have more in it: linked apps, and stamps of a sync. They are not read.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         terminal = try c.decodeIfPresent(TerminalApp.self, forKey: .terminal) ?? .terminal
         projects = try c.decodeIfPresent([Project].self, forKey: .projects) ?? []
-        linkedApps = try c.decodeIfPresent([LinkedApp].self, forKey: .linkedApps) ?? []
-        stamps = try c.decodeIfPresent(Stamps.self, forKey: .stamps) ?? [:]
-        deleted = try c.decodeIfPresent(Tombstones.self, forKey: .deleted) ?? [:]
+    }
+
+    /// The project id in a `<scheme>://project/<UUID>` link; nil for anything else.
+    public static func projectID(in url: URL, scheme: String) -> UUID? {
+        guard let c = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              c.scheme?.caseInsensitiveCompare(scheme) == .orderedSame, c.host == "project"
+        else { return nil }
+        let parts = c.path.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2, parts[0].isEmpty else { return nil }
+        return UUID(uuidString: String(parts[1]))
     }
 
     /// The config as pretty-printed JSON, exactly as saved to disk.
@@ -132,17 +125,36 @@ public struct Config: Codable, Equatable, Sendable {
     }
 }
 
+/// Reads and writes the project list.
+///
+/// The list is the notes in `Projects/` of the owner's vault: `init(vaults:mayWriteOwner:)`. A load reads the notes.
+/// A save makes the notes follow the change, with small edits, so all other text in a note stays.
+///
+/// Before that, the list was one file, `projects.json`. `init(url:)` still reads and writes such a file: for the
+/// first setup of the vaults on a Mac that has an old list, and for tests of the commands that change a list.
 public struct ConfigStore: Sendable {
+    /// The old list file. Used only when `vaults` is nil.
     public let url: URL
-    /// Nil means read the device file at save time.
-    public let device: Device?
+    /// The vaults that hold the project notes. Nil for a store on a list file.
+    public let vaults: Vaults?
+    /// True for the owner at a terminal and for the owner's apps: only they change the owner's notes.
+    public let mayWriteOwner: Bool
 
-    public init(url: URL = ConfigStore.defaultURL, device: Device? = nil) {
+    /// A store on a list file.
+    public init(url: URL = ConfigStore.defaultURL) {
         self.url = url
-        self.device = device
+        vaults = nil
+        mayWriteOwner = true
     }
 
-    /// `$FF_CONFIG` if set, else `~/.config/frequent-finder/projects.json`.
+    /// The store on the owner's project notes.
+    public init(vaults: Vaults, mayWriteOwner: Bool) {
+        url = ConfigStore.defaultURL
+        self.vaults = vaults
+        self.mayWriteOwner = mayWriteOwner
+    }
+
+    /// The old list file: `$FF_CONFIG` if set, else `~/.config/frequent-finder/projects.json`.
     public static var defaultURL: URL {
         if let path = ProcessInfo.processInfo.environment["FF_CONFIG"] {
             return URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
@@ -151,48 +163,59 @@ public struct ConfigStore: Sendable {
             .appendingPathComponent(".config/frequent-finder/projects.json")
     }
 
-    /// A missing file is an empty config. A file that cannot be parsed throws `FFError.badConfig`.
+    /// The name the old list file gets when the notes take its place. It stays as a copy of what the list was.
+    public static var retiredURL: URL { defaultURL.deletingLastPathComponent().appendingPathComponent("projects-moved-to-the-vault.json") }
+
+    /// Takes the old list file out of use, one time: it gets the name `retiredURL`. From then on nothing reads it.
+    /// Before that the terminal app in it goes to the Deck's own settings, when they have none.
+    /// It does nothing when there is no old file, when the notes are not there to take its place, or when a file
+    /// with the new name is there already. An app of the owner's calls this at its start.
+    public static func retireOldList(vaults: Vaults) {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: defaultURL.path), !fm.fileExists(atPath: retiredURL.path),
+              fm.fileExists(atPath: vaults.human.appendingPathComponent("Projects").path) else { return }
+        if Vaults.setting("terminal") == nil, Vaults.chosenFolder() != nil, let old = try? ConfigStore().load() {
+            try? Vaults.set("terminal", to: old.terminal.rawValue)
+        }
+        try? fm.moveItem(at: defaultURL, to: retiredURL)
+    }
+
+    /// The list. From the notes: a note that cannot be read is left out. From a file: a missing file is an empty
+    /// list, and a file that cannot be parsed throws `FFError.badConfig`.
     public func load() throws -> Config {
+        if let vaults { return Config(terminal: Vaults.terminal(config: nil), projects: vaults.projects()) }
         guard FileManager.default.fileExists(atPath: url.path) else { return Config() }
-        let config: Config
-        let needsIDs: Bool
         do {
-            let data = try Data(contentsOf: url)
-            config = try JSONDecoder().decode(Config.self, from: data)
-            needsIDs = try JSONDecoder().decode(IDProbe.self, from: data).projects?.contains { $0.id == nil } ?? false
+            return try JSONDecoder().decode(Config.self, from: Data(contentsOf: url))
         } catch {
             throw FFError.badConfig("\(url.path): \(error.localizedDescription)")
         }
-        // One-time migration: projects from older files got fresh ids; keep them.
-        if needsIDs { try save(config) }
-        return config
     }
 
-    private struct IDProbe: Decodable {
-        struct P: Decodable { let id: UUID? }
-        let projects: [P]?
-    }
-
-    /// Writes atomically: a temp file in the same folder replaces the original.
+    /// Writes a list file atomically: a temp file in the same folder replaces the original.
     public func save(_ config: Config) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try config.jsonData().write(to: url, options: .atomic)
     }
 
-    /// Stamps what changed from `before`, then saves.
+    /// Saves the change from `before` to `config`. On the notes: each changed project's note gets the same change,
+    /// and a new terminal app goes to the Deck's settings. Throws `ownerOnly` when a note must change and this
+    /// store may not write the owner's notes. On a list file: the file is written.
     public func save(_ config: Config, changedFrom before: Config) throws {
-        let d = try device ?? Device.load()
-        try save(config.stamped(from: before, by: d, now: Date()))
+        guard let vaults else { return try save(config) }
+        try vaults.apply(from: before.projects, to: config.projects, mayWriteOwner: mayWriteOwner)
+        if config.terminal != before.terminal { try Vaults.set("terminal", to: config.terminal.rawValue) }
     }
 
-    /// Re-reads the file, applies `change`, and saves if anything changed. Reading first means
-    /// edits made by others since our last read are kept, and a broken file is never overwritten.
+    /// Reads the list again, applies `change`, and saves if anything changed. Reading first means that edits
+    /// made by others since the last read are kept, and a broken list file is never overwritten.
     @discardableResult
     public func update(_ change: (inout Config) throws -> Void) throws -> Config {
         var config = try load()
         let before = config
         try change(&config)
         if config != before { try save(config, changedFrom: before) }
-        return config
+        // From the notes, what was saved is what the notes now say: a link is written in its safe form, for example.
+        return vaults == nil ? config : try load()
     }
 }

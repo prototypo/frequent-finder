@@ -17,7 +17,6 @@ Macs are much better at giving you the tools to manage information overload, or 
   ↓N to pull (as of the last `git fetch`).
 - Click a project to open its window: open the folder in Finder, open Terminal or
   iTerm there, see the branch, open key files and links.
-- Dragging a project from OpenPMTools onto the All Projects sidebar adds it.
 - A project can list git repositories (for a folder holding many repos). Each shows its own
   status; the menu sums them up. Settings → Find Repositories adds all repos up to 3 levels down.
 - Open All Projects (in the menu) shows a resizable window with every project on the left and
@@ -31,10 +30,8 @@ Macs are much better at giving you the tools to manage information overload, or 
   to add them. A folder with a `.git` inside is added as a git repository. Each project has Notes
   filling the bottom of its window and its settings. They show basic Markdown (headings, lists,
   bold, italic, code, links); click Edit to type. Changes are saved as you type.
-- Linked Apps (Settings): drop an app from Finder or the Dock, or click Add App…. Every project
-  window then has an "Open in <app>" button. An app can be linked when it opens links of the form
-  `<scheme>://project/<project id>`; its scheme is read from the app. Frequent Finder opens
-  `frequentfinder://project/<project id>` itself, so other apps (and `open` in Terminal) can link to it.
+- Frequent Finder opens links of the form `frequentfinder://project/<project id>`, so other apps
+  (and `open` in Terminal) can link to a project.
 - The `ff` command does the same from the command line.
 
 | Menu | Project window |
@@ -58,7 +55,7 @@ scripts/make-app.sh --install  # also copies the app to /Applications
 
 Make sure `~/.local/bin` is on your `PATH`.
 
-`~/.config/frequent-finder/device.json` names this Mac for sync. It is created on first save. Do not copy it to another Mac.
+`~/.config/frequent-finder/device.json` names this Mac for the sync of the Kanban boards. It is created on first save. Do not copy it to another Mac.
 
 ## Command line
 
@@ -87,35 +84,42 @@ usage:
   ff terminal [terminal|iterm]          show or set the terminal app
   ff help
 
-Config file: ~/.config/frequent-finder/projects.json (override with FF_CONFIG)
+The projects are the notes in the Projects folder of the FF Human vault.
 ```
 
 Each project has a fixed `id`, added automatically, so other tools can refer to it after a rename.
 
 Project names are not case-sensitive. Errors exit with code 1, usage errors with code 2.
 
-## Config file
+## The project list
 
-`~/.config/frequent-finder/projects.json` (set `FF_CONFIG` to use another file).
-The app reloads it when it changes.
+The projects are the notes in `Projects/` of the owner's vault, `FF Human`: one note for each project. The file
+`~/.config/frequent-finder/deck.json` says where the vault is. Frequent Finder, Frequent Finder Deck, `ff` and `pmt`
+all read the projects from these notes. The two apps and `ff` change a note when a project changes, with a small
+edit: all other text in the note stays. `ff` changes a note only when a person runs it at a terminal.
 
-```json
-{
-  "projects" : [
-    {
-      "keyFiles" : [ "README.md" ],
-      "name" : "Frequent Finder",
-      "path" : "/Users/me/code/frequent-finder",
-      "repos" : [ ],
-      "urls" : [ { "label" : "GitHub", "url" : "https://github.com/me/frequent-finder" } ]
-    }
-  ],
-  "terminal" : "iterm"
-}
+```
+---
+type: project
+id: 6F9619FF-8B86-D011-B42D-00CF4FC964FF
+status: active
+order: 1
+path: ~/code/frequent-finder
+---
+## Files
+- [README.md](file:///Users/me/code/frequent-finder/README.md)
+## Links
+- [GitHub](https://github.com/me/frequent-finder)
+## Notes
+Free text.
 ```
 
-`keyFiles` are files or folders: relative to `path` when inside the project, else absolute (shown as `(external)/<name>`). `repos` are stored the same way. `path` may be left out for a project with no folder
-(Settings → Path → Clear); then every item is an absolute path. `label` is optional. `notes` is optional free text. `active` is `true` when left out; `false` hides the project from the menu and All Projects. `terminal` is `terminal` or `iterm`. `linkedApps` (optional) lists linked apps as `{ "bundleID", "name", "scheme" }`.
+The note's file name is the project's name. `status` is `active`, `paused` or `completed`; a paused project is not in
+the menu. `order` is the project's place in the list. A list item with one link is a file, a repository or a link, by
+what it opens. A file or a repository inside the project folder shows as a path from that folder.
+
+An earlier version kept the list in `~/.config/frequent-finder/projects.json`. The first start of an app with the
+notes gives that file the name `projects-moved-to-the-vault.json`. Nothing reads it after that.
 
 ## Development
 

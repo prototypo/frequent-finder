@@ -179,7 +179,8 @@ extension Config {
 
     public mutating func removeURL(_ name: String, url: String) throws {
         let i = try index(of: name)
-        guard let j = projects[i].urls.firstIndex(where: { $0.url == url }) else { throw FFError.notInList(url) }
+        // A link that was read from a note is in its safe form: a space is "%20" there.
+        guard let j = projects[i].urls.firstIndex(where: { $0.url == url || $0.url == VaultSetup.linkSafe(url) }) else { throw FFError.notInList(url) }
         projects[i].urls.remove(at: j)
     }
 }
