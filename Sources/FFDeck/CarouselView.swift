@@ -258,7 +258,12 @@ struct CardView: View {
         guard let card else {
             return "\(NSFullUserName())  ·  \(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)))".uppercased()
         }
-        if card.kind(jobs: model.jobs) == .web { return (card.webAddress?.host ?? "WEB PAGE").uppercased() }
+        if card.kind(jobs: model.jobs) == .web {
+            // The site of the tab that shows, and how many tabs the card has.
+            let tabs = card.webTabs
+            guard !tabs.isEmpty else { return "WEB PAGE" }
+            return (tabs[model.webTab(of: card)].address.host ?? "").uppercased() + (tabs.count > 1 ? "  ·  \(tabs.count) TABS" : "")
+        }
         let items = [card.human, card.claude].compactMap { $0 }.flatMap(\.sections).map(\.resources.count).reduce(0, +)
         return (items == 1 ? "1 ITEM" : "\(items) ITEMS") + (card.property("status") == "paused" ? "  ·  PAUSED" : "")
             + (card.property("updated").map { "  ·  UPDATED \($0.uppercased())" } ?? "")

@@ -556,6 +556,24 @@ public struct ProjectCard: Identifiable, Equatable, Sendable {
         return url
     }
 
+    /// The tabs of a web card, at most 9. The first is the `web` address, with the site's name. Then comes each list
+    /// item of the owner's note that is one link to an https address: the link's words are the tab's name.
+    /// An address is a tab one time only. Empty when the card is no web card, or has no https address at all.
+    public var webTabs: [WebTab] {
+        guard let human, human.properties["web"] != nil else { return [] }
+        var tabs: [WebTab] = []
+        if let first = webAddress {
+            let host = first.host ?? ""
+            tabs.append(WebTab(name: host.hasPrefix("www.") ? String(host.dropFirst(4)) : host, address: first))
+        }
+        for resource in human.sections.flatMap(\.resources) where resource.kind == .url {
+            guard let address = URL(string: resource.location), address.scheme?.lowercased() == "https", address.host?.isEmpty == false,
+                  !tabs.contains(where: { $0.address == address }) else { continue }
+            tabs.append(WebTab(name: resource.label, address: address))
+        }
+        return Array(tabs.prefix(9))
+    }
+
     /// What makes the card. The job that wrote the card says it in the `type` property.
     /// `jobs` are the names of the prompt notes in `Scheduled/`: a card from before that property is found by its name.
     public func kind(jobs: [String]) -> CardKind {
@@ -563,6 +581,12 @@ public struct ProjectCard: Identifiable, Equatable, Sendable {
         if let kind = claude?.properties["type"].flatMap({ CardKind(rawValue: $0.capitalized) }), kind != .project { return kind }
         return jobs.contains { $0.caseInsensitiveCompare(name) == .orderedSame } ? .prompt : .claude
     }
+}
+
+/// One tab of a web card: its name and its https address.
+public struct WebTab: Equatable, Sendable {
+    public var name: String
+    public var address: URL
 }
 
 /// What makes a card. The raw value is the word the Deck shows in the card's corner.

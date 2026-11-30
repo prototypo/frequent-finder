@@ -477,6 +477,26 @@ private func tempVaults() throws -> Vaults {
         let card = ProjectCard(name: "Bad", human: ProjectNote(markdown: "---\nweb: \(bad)\n---\n"))
         #expect(card.kind(jobs: []) == .web && card.webAddress == nil)
     }
+    // Tabs: the `web` address first, then each list item that is one https link. An address is a tab one time.
+    let tabbed = ProjectCard(name: "Reading", human: ProjectNote(markdown: """
+        ---
+        web: https://www.example.com/start
+        ---
+        ## More
+        - [News](https://news.example.org/today) each morning
+        - [Not safe](http://plain.example.org)
+        - [Start again](https://www.example.com/start)
+        - [A file](file:///etc/hosts)
+        - plain words
+        - [Mail](https://mail.example.org)
+        """), claude: ProjectNote(markdown: "## Links\n- [From the AI](https://ai.example.org)\n"))
+    #expect(tabbed.webTabs.map(\.name) == ["example.com", "News", "Mail"])
+    #expect(tabbed.webTabs.map(\.address.absoluteString) == ["https://www.example.com/start", "https://news.example.org/today", "https://mail.example.org"])
+    #expect(page.webTabs.map(\.name) == ["example.com"])
+    // A bad `web` line: the list items are the tabs. No `web` line: no web card, so no tabs.
+    #expect(ProjectCard(name: "B", human: ProjectNote(markdown: "---\nweb: nothing\n---\n- [One](https://one.example.org)\n")).webTabs.map(\.name) == ["One"])
+    #expect(ProjectCard(name: "C", human: ProjectNote(markdown: "- [One](https://one.example.org)\n")).webTabs.isEmpty)
+
     // An AI's note cannot make a web card.
     let fake = ProjectCard(name: "Fake", claude: ProjectNote(markdown: "---\nweb: https://example.com\n---\n"))
     #expect(fake.kind(jobs: []) == .claude && fake.webAddress == nil)
