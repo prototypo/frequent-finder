@@ -141,14 +141,15 @@ public struct Vaults: Equatable, Sendable {
         }
     }
 
-    /// The picture of each card in the current theme, by card name in lower case.
-    /// `Settings.md` in the AI's vault names the theme with its `theme` property. `Themes/<theme>.md` has one
+    /// The picture of each card in a theme, by card name in lower case.
+    /// `Settings.md` in the AI's vault names the theme; see `currentTheme(top:)`. `Themes/<theme>.md` has one
     /// `## Card Name` group per card, and the first picture line in a group is that card's picture.
-    /// Empty when there is no theme. Reads files, so call off the main thread.
-    public func themePictures() -> [String: URL] {
-        guard let theme = currentTheme(), let sections = note("Themes/\(theme).md")?.sections else { return [:] }
+    /// Empty when there is no theme, or when the theme has the property `pictures: none`.
+    /// Reads files, so call off the main thread.
+    public func themePictures(top: Bool = false) -> [String: URL] {
+        guard let theme = currentTheme(top: top), let note = note("Themes/\(theme).md"), note.properties["pictures"] != "none" else { return [:] }
         var pictures: [String: URL] = [:]
-        for section in sections {
+        for section in note.sections {
             for case .image(_, let target, _) in section.lines {
                 guard let url = Vaults.pictureURL(target, in: claude) else { continue }
                 pictures[section.title.lowercased()] = url
@@ -158,15 +159,22 @@ public struct Vaults: Equatable, Sendable {
         return pictures
     }
 
-    /// The picture of each card, by card name in lower case: the note's own `picture` property
-    /// (a path in the note's vault, or an address), else the current theme's picture.
+    /// The picture of each card, by card name in lower case. The Today card is "": no note can have that name.
+    /// A card has, in this order: the note's own `picture` property (a path in the note's vault, or an address);
+    /// the picture of its `## Card Name` group in the theme; and, on the top level only (the Today card and the
+    /// cards with no note of the owner's), one of the theme's other pictures. A project card with no group has none.
+    /// With two themes, the top level takes its pictures from its own theme.
     /// At night a picture file gives way to the file next to it with `-night` in its name
     /// (`rain.jpg` to `rain-night.jpg`), when there is one. Reads files, so call off the main thread.
-    /// A theme with the property `pictures: none` gives no card a picture: each card shows its drawn art.
-    /// A card with a picture of its own keeps it, as in every theme.
     public func pictures(for cards: [ProjectCard], at date: Date = .now) -> [String: URL] {
-        let none = currentTheme().flatMap { note("Themes/\($0).md") }?.properties["pictures"] == "none"
-        var pictures = none ? [:] : themePictures()
+        let projects = themePictures(), top = usesTwoThemes() ? themePictures(top: true) : projects
+        var pictures: [String: URL] = [:]
+        for card in cards where card.human != nil { pictures[card.name.lowercased()] = projects[card.name.lowercased()] }
+        // A top-level card with no group of its own takes one of the theme's pictures: the same one each time,
+        // and a different one for each card while the theme has enough.
+        let pool = Set(top.values).sorted { $0.path < $1.path }
+        let names = ([""] + cards.filter { $0.human == nil }.map { $0.name.lowercased() }).sorted()
+        for (place, name) in names.enumerated() { pictures[name] = top[name] ?? (pool.isEmpty ? nil : pool[place % pool.count]) }
         for card in cards {
             let own = card.human?.properties["picture"].flatMap { Vaults.pictureURL($0, in: human) }
                 ?? card.claude?.properties["picture"].flatMap { Vaults.pictureURL($0, in: claude) }
@@ -182,8 +190,16 @@ public struct Vaults: Equatable, Sendable {
         }
     }
 
-    /// The theme that `Settings.md` in the AI's vault names. Nil when it names none.
-    public func currentTheme() -> String? { note("Settings.md")?.properties["theme"] }
+    /// `Settings.md` in the AI's vault has `two-themes: yes`: the top level (the Today card and the dynamic cards)
+    /// has a theme of its own, `cards-theme`, and `theme` is for the project cards. Else `theme` is for all cards.
+    public func usesTwoThemes() -> Bool { note("Settings.md")?.properties["two-themes"]?.lowercased() == "yes" }
+
+    /// The theme that `Settings.md` names: for the project cards, or with `top` for the top level.
+    /// With one theme for all cards the two are the same. Nil when the note names none.
+    public func currentTheme(top: Bool = false) -> String? {
+        let settings = note("Settings.md")?.properties
+        return (top && settings?["two-themes"]?.lowercased() == "yes" ? settings?["cards-theme"] : nil) ?? settings?["theme"]
+    }
 
     /// The names of the daily jobs: the prompt notes in `Scheduled/` of the AI's vault, in the order of the alphabet.
     public func jobNames() -> [String] {
@@ -207,18 +223,13 @@ public struct Vaults: Equatable, Sendable {
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
-    /// Makes `name` the current theme: writes the `theme` property of `Settings.md`. The file's other lines stay.
-    public func setTheme(_ name: String) throws {
+    /// Makes `name` the current theme: writes the `theme` property of `Settings.md`, or with `top` and two themes
+    /// the `cards-theme` property. The file's other lines stay.
+    public func setTheme(_ name: String, top: Bool = false) throws {
         let url = claude.appendingPathComponent("Settings.md")
-        var lines = ((try? String(contentsOf: url, encoding: .utf8)) ?? "---\n---\n").components(separatedBy: "\n")
-        if let i = lines.firstIndex(where: { $0.hasPrefix("theme:") }) {
-            lines[i] = "theme: \(name)"
-        } else if lines.first == "---" {
-            lines.insert("theme: \(name)", at: 1)
-        } else {
-            lines.insert(contentsOf: ["---", "theme: \(name)", "---"], at: 0)
-        }
-        try Data(lines.joined(separator: "\n").utf8).write(to: url, options: .atomic)
+        let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        let key = top && usesTwoThemes() ? "cards-theme" : "theme"
+        try Data(NoteEditor.setProperty(key, name, in: text).utf8).write(to: url, options: .atomic)
     }
 
     private func note(_ path: String) -> ProjectNote? {

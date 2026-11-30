@@ -7,7 +7,7 @@
 # A script wins over a prompt with the same name.
 #
 # A prompt note can start with properties between "---" lines. The property "data:" names the owner's data that the
-# job gives to Claude with the prompt: tasks, calendar, repos. Example: "data: tasks calendar".
+# job gives to Claude with the prompt: tasks, calendar, repos, commits, finished. Example: "data: tasks calendar".
 # A prompt with data gets no tools at all, so it cannot read the web or a file, and its card has no links to
 # the web or to a file: text in a task or a calendar event can come from another person, and it must not be able
 # to do anything. The one link it can have is "deck://task/<id>": the Deck shows that task on its board.
@@ -129,17 +129,25 @@ collect() {
             repos)
                 print "Git repositories of the projects. Each line: project, repository, state."
                 "$HOME/.local/bin/ff" deck repos 2>&1 | head -c 20000 ;;
-            *) print -u2 "$(date '+%F %T') unknown data '$kind' in a prompt note. The names are: tasks, calendar, repos." ;;
+            commits)
+                print "Commits of the last seven days in the projects' repositories. Each line: project, repository, day, what the commit says."
+                "$HOME/.local/bin/ff" deck commits 7 2>&1 | head -c 80000 ;;
+            finished)
+                print "Tasks finished on the Kanban boards in the last seven days. Each line: project, day, task."
+                "$HOME/.local/bin/pmt" finished 7 2>&1 | head -c 40000 ;;
+            *) print -u2 "$(date '+%F %T') unknown data '$kind' in a prompt note. The names are: tasks, calendar, repos, commits, finished." ;;
         esac
         print
     done
 }
 
 # Writes one card. $1 is its name, $2 is what made it (prompt or script), $3 is the text. $4 is more property
-# lines for the card, each with its line end, or nothing.
+# lines for the card, each with its line end, or nothing. $5 is exact numbers for the card's groups, or nothing: lines of
+# "group title<tab>text". Each text goes in below the heading with that title. The job counts these itself, so no
+# number on the card comes from Claude.
 # The filter is for scripts too: a script is the owner's, but the text it prints can come from the web.
 write_card() {
-    local name="$1" kind="$2" answer="$3" more="${4:-}" word picture="" card left_out
+    local name="$1" kind="$2" answer="$3" more="${4:-}" numbers="${5:-}" word picture="" card left_out
     # A job can ask for a picture that fits its answer: the answer's "picture: word" line names the file
     # "Backgrounds/<Card Name>/word.jpg". The word has small letters and "-" only, so it cannot leave that folder.
     word=$(print -r -- "$answer" | perl -ne 'if (/^picture: ([a-z-]+)\s*$/) { print $1; exit }')
@@ -153,6 +161,11 @@ write_card() {
     fi
     left_out=$(( $(print -r -- "$answer" | grep -c .) - $(print -r -- "$card" | grep -c .) ))
     (( left_out )) && print -u2 "$(date '+%F %T') $name: left out $left_out lines that were not in the card's form."
+    if [[ -n "$numbers" ]]; then
+        card=$(print -r -- "$card" | NUMBERS="$numbers" perl -ne '
+            BEGIN { for (split /\n/, $ENV{NUMBERS}) { my ($title, $text) = split /\t/, $_, 2; push @{$by{lc $title}}, $text if defined $text } }
+            print; if (/^## (.+?)\s*$/ && $by{lc $1}) { print "$_\n" for @{$by{lc $1}} }')
+    fi
     # Written next to the card, then moved, so the Deck never reads half a card.
     # ponytail: every job's card has two columns; read the properties from the job when one needs another layout.
     print -r -- "---"$'\n'"type: $kind"$'\n'"columns: 2"$'\n'"${picture}${more}updated: $(date '+%A %H:%M')"$'\n'"---"$'\n'"$card" > "$vault/.deck-job.tmp" \
@@ -205,7 +218,10 @@ for job in "$vault"/Scheduled/*.md(N); do
             --setting-sources project --disable-slash-commands --no-session-persistence < /dev/null)
         card_filter=$filter
     fi
-    write_card "$name" prompt "$answer" "$more" || failed=1
+    # A card about the commits also gets the exact numbers of each repository, below its project's heading.
+    numbers=""
+    [[ " $data " == *" commits "* ]] && numbers=$("$HOME/.local/bin/ff" deck stats 7 2>/dev/null | grep "$(printf '\t')")
+    write_card "$name" prompt "$answer" "$more" "$numbers" || failed=1
 done
 rm -rf "$work"
 exit $failed

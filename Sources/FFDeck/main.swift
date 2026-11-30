@@ -205,18 +205,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             case kVK_LeftArrow: shift ? model.moveTask(-1) : model.chooseTask(dx: -1, dy: 0)
             case kVK_RightArrow: shift ? model.moveTask(1) : model.chooseTask(dx: 1, dy: 0)
             case kVK_DownArrow: if !shift { model.chooseTask(dx: 0, dy: 1) }
-            case kVK_UpArrow: shift ? model.hideBoard() : model.chooseTask(dx: 0, dy: -1)
+            case kVK_UpArrow: shift ? model.closeBoard() : model.chooseTask(dx: 0, dy: -1)
             case kVK_ANSI_D: model.finishTask()
             case kVK_ANSI_N: model.startTask()
             // B shows the Big Board, and on the Big Board it goes back.
-            case kVK_ANSI_B: model.bigBoard ? model.hideBoard() : model.showBigBoard()
+            case kVK_ANSI_B: model.bigBoard ? model.closeBoard() : model.showBigBoard()
             case kVK_ANSI_L: model.openLightbox()
             case kVK_ANSI_C: model.openColumnPanel()
             case kVK_ANSI_U: model.openUndelete()
             case kVK_Delete, kVK_ForwardDelete: shift ? model.deleteBoard() : model.deleteTask()
             case kVK_ANSI_Slash, kVK_ANSI_F: model.openSearch()
             case kVK_Return, kVK_ANSI_KeypadEnter, kVK_ANSI_E: model.editTask()
-            case kVK_Escape: model.hideBoard()
+            case kVK_Escape: model.closeBoard()
             case kVK_ANSI_T: model.nextTheme()
             default: return false
             }

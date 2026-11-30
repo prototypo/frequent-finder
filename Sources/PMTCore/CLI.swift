@@ -28,6 +28,7 @@ public enum PMTCLI {
       pmt task show <id>
       pmt search <text> [--done] [--json]
       pmt open                              (every open task: id, project, column, title, due, priority)
+      pmt finished [days]                   (the tasks finished in the last days (7): project, day, title)
       pmt trash                             (deleted tasks and boards; they stay 30 days)
       pmt help
     Positions (--at, column move) count from 1.
@@ -280,6 +281,16 @@ public enum PMTCLI {
                 }
             }
             return lines.isEmpty ? "No open tasks." : lines.joined(separator: "\n")
+
+        case "finished":
+            guard a.count <= 1, let days = a.isEmpty ? 7 : Int(a[0]), (1...366).contains(days) else { throw PMTError.usage(usage) }
+            let f = try store.load(), c = catalog(f)
+            let since = now.addingTimeInterval(-Double(days) * 86400)
+            // One line per finished task, the newest first.
+            let lines = f.boards.flatMap { b in b.archive.filter { $0.done >= since }.map { (b.project, $0) } }
+                .sorted { $0.1.done > $1.1.done }
+                .map { "\(projectName(c, $0.0))\t\(Day.today(now: $0.1.done).text)\t\($0.1.title)" }
+            return lines.isEmpty ? "No tasks finished in the last \(days) days." : lines.joined(separator: "\n")
 
         default:
             throw PMTError.usage(usage)

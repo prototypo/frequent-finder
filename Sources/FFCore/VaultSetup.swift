@@ -179,9 +179,12 @@ public enum VaultSetup {
           To add a file, a repository, a link or notes to a project, you can use `ff file|repo|url|notes ... --claude`
           (see `ff help`). It writes only your note. Without `--claude`, `ff` refuses a session like yours.
         - `Settings.md`: the `theme` property names the current theme. Example: `theme: Paintings`.
+          With `two-themes: yes`, the top level (the Today card and the cards that a prompt or a script makes) has
+          a theme of its own, named by `cards-theme`, and `theme` is for the project cards.
         - `Themes/<Theme Name>.md`: the pictures of one theme. Each `## Card Name` group has a picture line,
           `![what it is](Backgrounds/<Theme Name>/file.jpg)`, then a line with its maker, licence and source.
-          A card with no group in the current theme has drawn art: colours and a symbol from its name.
+          A project card with no group in its theme has drawn art: colours and a symbol from its name.
+          A card of the top level with no group takes one of the theme's other pictures.
           A theme with the property `pictures: none` gives no card a picture. A card's own `picture` still shows.
         - `Backgrounds/<Theme Name>/`: the picture files (`.jpg`, `.png`, `.heic`, `.webp`). Use only pictures
           the owner may use.
@@ -192,7 +195,8 @@ public enum VaultSetup {
           A job can ask for a first line `picture: word`. The card then gets `Backgrounds/<Card Name>/word.jpg`.
           The owner can have a script with the same name in `Scripts/` of their vault. Then the script makes the card,
           and the note here is not used.
-          A job note can start with the property `data:` and one or more of the names `tasks`, `calendar`, `repos`.
+          A job note can start with the property `data:` and one or more of the names `tasks`, `calendar`, `repos`,
+          `commits`, `finished`.
           The job then gives Claude that data of the owner with the note. Such a job gets no tools, and its card has no links.
 
         \(format)

@@ -17,6 +17,11 @@ struct CardGroup: Identifiable {
     var title: String
     var fromClaude: Bool
     var lines: [CardLine]
+    /// The title names a project card: its place in the card's one list of things to open. Return or a click
+    /// goes to that card. Nil for every other group.
+    var titleRow: Int?
+    /// The project that the title names is paused.
+    var titleIsPaused = false
     /// The group goes over the whole width of the card, above the others: the "Loose ends" of the repositories.
     var isWide = false
 }
@@ -67,6 +72,9 @@ final class DeckModel {
     var deletingBoard = false
     /// The board that shows is the Big Board: the tasks of all projects, in one set of columns. See DeckBoard.swift.
     var bigBoard = false
+    /// The Big Board was opened from a project's board: the id of the task that was chosen there, or "" for none.
+    /// Nil when it was opened from a card.
+    var boardUnderBig: String?
     /// The project a new task on the Big Board goes to. The "new task" panel there lets the owner change it.
     var newTaskProject: UUID?
     /// The deleted tasks and boards that can still come back. See `PMTCore.Trash`.
@@ -80,7 +88,13 @@ final class DeckModel {
     @ObservationIgnored let calendars = EKEventStore()
     /// The names of all themes, and the current one. A theme gives each card its picture; see `Vaults.themePictures`.
     private(set) var themes: [String] = []
-    private(set) var theme: String?
+    /// The theme of the project cards, and the theme of the top level. They are the same with one theme for all cards.
+    private(set) var projectsTheme: String?
+    private(set) var cardsTheme: String?
+    /// The settings ask for two themes: one for the top level, one for the project cards. See `Vaults.usesTwoThemes`.
+    private(set) var twoThemes = false
+    /// The theme of the level that shows. The Theme menu and key T change this one.
+    var theme: String? { onProjects ? projectsTheme : cardsTheme }
     /// The names of the prompt notes in `Scheduled/`. A card with one of these names is a prompt card.
     private(set) var jobs: [String] = []
     /// The names of the owner's scripts in `Scripts/`. Each makes a script card.
@@ -294,17 +308,33 @@ final class DeckModel {
     func groups(of card: ProjectCard?) -> [CardGroup] {
         var row = 0
         return sections(of: card).enumerated().map { id, section in
+            let project = projectCard(named: section.0.title, from: card)
+            let titleRow = project.map { _ in row }
+            if project != nil { row += 1 }
             let lines = section.0.lines.enumerated().map { id, line in
                 guard case .resource = line else { return CardLine(id: id, line: line, row: nil) }
                 defer { row += 1 }
                 return CardLine(id: id, line: line, row: row)
             }
-            return CardGroup(id: id, title: section.0.title, fromClaude: section.1, lines: lines, isWide: id == 0 && showsLooseEnds(card))
+            return CardGroup(id: id, title: section.0.title, fromClaude: section.1, lines: lines, titleRow: titleRow,
+                             titleIsPaused: project?.property("status") == "paused", isWide: id == 0 && showsLooseEnds(card))
         }
     }
 
-    /// The middle card's resources as one list, for the arrow keys.
-    var rows: [Resource] { sections(of: card).flatMap(\.0.resources) }
+    /// The project card that a group's title names, on a card that is not a project card itself: a group of
+    /// "What Changed This Week", for example. Its title is then a link to that project's card.
+    func projectCard(named title: String, from card: ProjectCard?) -> ProjectCard? {
+        guard let card, card.human == nil, !title.isEmpty else { return nil }
+        return cards.first { $0.human != nil && $0.name.caseInsensitiveCompare(title) == .orderedSame }
+    }
+
+    /// The middle card's things to open as one list, for the arrow keys: each group's title when it is a link to a
+    /// project card, then the group's rows.
+    var rows: [Resource] {
+        sections(of: card).flatMap { section in
+            (projectCard(named: section.0.title, from: card).map { [Resource(label: $0.name, target: "deck://card/\($0.name)")] } ?? []) + section.0.resources
+        }
+    }
 
     /// Makes the vaults on the first run, then loads the cards.
     func setUp() async {
@@ -336,7 +366,7 @@ final class DeckModel {
         Task { await loadAgenda() }
         let vaults = vaults
         Task {
-            let (new, ids, file, pictures, themes, theme, jobs, scripts) = await Task.detached {
+            let (new, ids, file, pictures, themes, theme, jobs, scripts, cardsTheme, twoThemes) = await Task.detached {
                 // The dynamic cards first, then the project cards: two levels, each in its own order.
                 let loaded = vaults.loadCards()
                 let cards = loaded.filter { $0.human == nil } + loaded.filter { $0.human != nil }
@@ -344,7 +374,8 @@ final class DeckModel {
                 let config = (try? ConfigStore().load()) ?? Config()
                 let ids = Dictionary(cards.compactMap { card in card.projectID(in: config).map { (card.name, $0) } }, uniquingKeysWith: { first, _ in first })
                 // A boards file that cannot be read keeps the boards as they were.
-                return (cards, ids, try? BoardsStore().load(), vaults.pictures(for: cards), vaults.themeNames(), vaults.currentTheme(), vaults.jobNames(), vaults.scriptNames())
+                return (cards, ids, try? BoardsStore().load(), vaults.pictures(for: cards), vaults.themeNames(), vaults.currentTheme(), vaults.jobNames(), vaults.scriptNames(),
+                        vaults.currentTheme(top: true), vaults.usesTwoThemes())
             }.value
             today = Day.today()
             if let file, file != boardsFile { boardsFile = file }
@@ -357,7 +388,9 @@ final class DeckModel {
             if known != projectIDs { projectIDs = known }
             self.pictures = pictures
             if themes != self.themes { self.themes = themes }
-            if theme != self.theme { self.theme = theme }
+            if theme != projectsTheme { projectsTheme = theme }
+            if cardsTheme != self.cardsTheme { self.cardsTheme = cardsTheme }
+            if twoThemes != self.twoThemes { self.twoThemes = twoThemes }
             if jobs != self.jobs { self.jobs = jobs }
             if scripts != self.scripts { self.scripts = scripts }
             if board == nil, !bigBoard { hideBoard() }
@@ -378,12 +411,14 @@ final class DeckModel {
         }
     }
 
-    /// Makes `name` the current theme, for every card. Writes `Settings.md` in the AI's vault.
+    /// Makes `name` the theme of the level that shows, or of every card when the settings ask for one theme.
+    /// Writes `Settings.md` in the AI's vault.
     func setTheme(_ name: String) {
         guard name != theme, themes.contains(name) else { return }
         do {
-            try vaults.setTheme(name)
-            theme = name
+            try vaults.setTheme(name, top: !onProjects)
+            if onProjects || !twoThemes { projectsTheme = name }
+            if !onProjects || !twoThemes { cardsTheme = name }
             reload()
         } catch {
             self.error = "\(error)"
@@ -441,6 +476,12 @@ final class DeckModel {
         let resource = rows[row]
         // A link to a task in the Deck, on a prompt card: it shows the task on its board. Nothing outside the Deck opens.
         if let task = Self.taskID(of: resource) { return openTask(task) }
+        // A group title that names a project: goes to that project's card.
+        if resource.location.hasPrefix("deck://card/") {
+            let name = String(resource.location.dropFirst("deck://card/".count))
+            if let i = cards.firstIndex(where: { $0.name == name }) { go(to: i + 1) }
+            return
+        }
         let fromClaude = groups(of: card).first { $0.lines.contains { $0.row == row } }?.fromClaude ?? false
         open {
             switch resource.kind {
@@ -507,17 +548,18 @@ final class DeckModel {
 
     /// Decodes a card's picture again only when the file is new or changed.
     private func loadArt() {
-        for card in cards {
-            let url = pictures[card.name.lowercased()]
+        // "" is the Today card: it has the theme's picture too, and no note can have that name.
+        for name in [""] + cards.map(\.name) {
+            let url = pictures[name.lowercased()]
             let changed = url.flatMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
             let stamp = url.map { "\($0.path) \(changed ?? .distantPast)" } ?? ""
-            guard artStamps[card.name] != stamp else { continue }
-            artStamps[card.name] = stamp
+            guard artStamps[name] != stamp else { continue }
+            artStamps[name] = stamp
             guard let url else {
-                art[card.name] = nil
+                art[name] = nil
                 continue
             }
-            Task { art[card.name] = await Task.detached { await decodeArt(url) }.value }
+            Task { art[name] = await Task.detached { await decodeArt(url) }.value }
         }
     }
 }
