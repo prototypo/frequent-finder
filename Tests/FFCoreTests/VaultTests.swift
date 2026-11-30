@@ -340,6 +340,14 @@ private func tempVaults() throws -> Vaults {
     let work = ProjectCard(name: "Work", human: ProjectNote(markdown: "## Links\n"))
     #expect(vaults.pictures(for: [news, work], at: noon).mapValues(\.lastPathComponent) == ["": "blue marble.jpg", "news": "blue marble.jpg"])
 
+    // The Today card takes the picture of the theme's `## Today` group.
+    try write("x", root + "/Backgrounds/Space/dawn.jpg")
+    try write("## Maritime\n![Blue Marble](Backgrounds/Space/blue%20marble.jpg)\n\n## Today\n![Dawn](Backgrounds/Space/dawn.jpg)\n", root + "/Themes/Dawn.md")
+    try write("---\ntheme: Dawn\n---\n", root + "/Settings.md")
+    #expect(vaults.pictures(for: [work], at: noon).mapValues(\.lastPathComponent) == ["": "dawn.jpg"])
+    try fm_remove(root + "/Themes/Dawn.md")
+    try write("---\ntheme: Space\n---\n", root + "/Settings.md")
+
     // Two themes: `theme` is for the project cards, and `cards-theme` for the top level.
     let boat = ProjectCard(name: "Maritime", human: ProjectNote(markdown: "## Links\n"))
     try write("---\ntheme: Space\ntwo-themes: yes\ncards-theme: Art\n---\n", root + "/Settings.md")
