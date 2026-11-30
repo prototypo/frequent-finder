@@ -124,7 +124,7 @@ struct LightboxView: View {
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 Text(card?.kind(jobs: model.jobs).rawValue ?? "Built in").font(.system(size: 11, weight: .semibold)).opacity(0.75)
-                Text(card?.name ?? "Today").font(.system(size: 17, weight: .semibold)).lineLimit(2).multilineTextAlignment(.leading)
+                Text(card?.name ?? CardView.firstCardName).font(.system(size: 17, weight: .semibold)).lineLimit(2).multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
                 if let updated = card?.property("updated") { Text("Updated \(updated)").font(.system(size: 11)).opacity(0.7).lineLimit(1) }
                 if card?.property("status") == "paused" { Text("Paused").font(.system(size: 11)).opacity(0.7) }
@@ -147,7 +147,7 @@ struct LightboxView: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(card?.name ?? "Today"), \(card?.kind(jobs: model.jobs).rawValue ?? "Built in") card")
+        .accessibilityLabel("\(card?.name ?? CardView.firstCardName), \(card?.kind(jobs: model.jobs).rawValue ?? "Built in") card")
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 

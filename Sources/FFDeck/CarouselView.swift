@@ -201,6 +201,10 @@ extension RootView {
 
 /// One card, always filled with its project. `card` is nil for the Today card.
 struct CardView: View {
+    /// The title of the first card, which the app makes: today's events and tomorrow's.
+    /// A theme still names its picture with the group `## Today`.
+    static let firstCardName = "Today and Tomorrow"
+
     @Environment(DeckModel.self) private var model
     let card: ProjectCard?
     let isHero: Bool
@@ -217,11 +221,11 @@ struct CardView: View {
                     .font(.system(size: 15, weight: .semibold))
                     .tracking(2)
                     .opacity(0.7)
-                Text(card?.name ?? "Today")
+                Text(card?.name ?? Self.firstCardName)
                     .font(.system(size: 40, weight: .semibold))
                     .lineLimit(1)
                 if card == nil {
-                    AgendaView(items: model.agenda)
+                    AgendaView(today: model.agenda, tomorrow: model.tomorrow)
                     // A prompt or a script with no card yet: key R makes its card for the first time.
                     if isHero, !model.newJobs.isEmpty {
                         Spacer(minLength: 0)
@@ -255,13 +259,13 @@ struct CardView: View {
                 }
                 .buttonStyle(.plain)
                 .help("Edit in Obsidian")
-                .accessibilityLabel("Edit \(card?.name ?? "Today") in Obsidian")
+                .accessibilityLabel("Edit \(card?.name ?? Self.firstCardName) in Obsidian")
             }
             .padding(16)
         }
         .contentShape(.rect)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(card?.name ?? "Today")
+        .accessibilityLabel(card?.name ?? Self.firstCardName)
     }
 
     private var eyebrow: String {
