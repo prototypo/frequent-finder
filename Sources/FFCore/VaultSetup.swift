@@ -50,7 +50,7 @@ public enum VaultSetup {
                 // One theme that needs no picture files, so the theme list is not empty.
                 files["Themes/Colours.md"] = coloursTheme
             }
-            for folder in isHuman ? ["Projects", "Scripts"] : ["Projects", "Backgrounds", "Themes", "Scheduled"] {
+            for folder in isHuman ? ["Projects", "Scripts", "Web"] : ["Projects", "Backgrounds", "Themes", "Scheduled"] {
                 try fm.createDirectory(at: vault.appendingPathComponent(folder), withIntermediateDirectories: true)
             }
             for (path, text) in files {
@@ -124,9 +124,9 @@ public enum VaultSetup {
             From 18:00 to 06:00 the card shows the file next to it with `-night` in its name, when there is one.
           - `columns`: `2` shows the groups as panels in two columns.
           - `updated`: when a job wrote the card. The card shows it above its title.
-          - `web`: an https address, in the owner's note only. The card then shows that web page, on the top
-            level of the Deck, and it is not a project. This property in a note of the AI's does nothing.
-            Each list item of that note with one https link is one more tab of the card, with the link's words as its name.
+          - `web`: only in a note in `Web/` of the owner's vault, which is a web card and not a project: an https
+            address. The card shows that page, on the top level of the Deck. Each list item of that note with one
+            https link is one more tab. In every other note this property does nothing.
           - `id`: the project's id. The card finds its Kanban board by it, also after the note gets a new name.
             The Deck adds it to the owner's notes. Do not change it.
         - Every `## Heading` is a group on the card. Use any headings.
@@ -155,6 +155,8 @@ public enum VaultSetup {
 
         - `Projects/`: one note per project.
         - `Templates/Project.md`: the shape of a project note.
+        - `Web/`: the owner's web cards, one note for each. The note's `web` line is an https address, and the card
+          shows that page. Each list item with one https link is one more tab. Only the owner puts a note here.
         - `Scripts/`: the owner's script cards. The Deck runs each program here every morning, as the owner,
           and what it prints is a card with the program's name. Only the owner puts a program here.
 

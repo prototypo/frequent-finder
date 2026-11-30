@@ -42,8 +42,14 @@ final class DeckModel {
     var webPages: [String: WebPage] = [:]
     /// The place of the tab that shows, for each web card, by card name.
     var webTabChoice: [String: Int] = [:]
-    /// The keys go to the middle card's web page, not to the Deck.
+    /// The keys go to the web page that shows, not to the Deck.
     var pageHasKeys = false
+    /// The web links of project cards that the owner opened in the Deck, as tabs, by card name. See WebCard.swift.
+    var linkTabs: [String: [WebTab]] = [:]
+    /// The link card of the middle project shows, in place of the project card.
+    var showsLinks = false
+    /// The rows of the middle card that the owner marked with Space, for key W: what each row opens.
+    var markedLinks: Set<String> = []
     /// What is chosen in the Lightbox. Nil when the Lightbox is not open. See LightboxView.swift.
     var lightbox: LightboxChoice?
     /// The card that was in the middle of the other level when the owner left it. See `level(of:)`.
@@ -455,7 +461,9 @@ final class DeckModel {
     func go(to i: Int) {
         guard (0..<count).contains(i) else { return }
         error = nil
+        hideLinks()
         leavePage()
+        markedLinks = []
         hideBoard()
         if level(of: i) != level(of: index) { otherIndex = index }
         index = i
@@ -533,7 +541,7 @@ final class DeckModel {
     func edit(_ card: ProjectCard?) {
         open {
             guard let card else { return try Launcher.open(Vaults.obsidianURL(vault: vaults.claude)) }
-            try Launcher.open(Vaults.obsidianURL(vault: card.human != nil ? vaults.human : vaults.claude, file: "Projects/\(card.name)"))
+            try Launcher.open(Vaults.obsidianURL(vault: card.human != nil ? vaults.human : vaults.claude, file: "\(card.isWeb ? "Web" : "Projects")/\(card.name)"))
         }
     }
 
