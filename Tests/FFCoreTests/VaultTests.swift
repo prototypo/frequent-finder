@@ -469,6 +469,18 @@ private func tempVaults() throws -> Vaults {
     #expect(ProjectCard(name: "News", claude: ProjectNote(markdown: "---\ntype: prompt\n---\n")).kind(jobs: []) == .prompt)
     #expect(ProjectCard(name: "Old", claude: ProjectNote(markdown: "---\ntype: project\n---\n")).kind(jobs: []) == .claude)
 
+    // A web card is the owner's note with a `web` line. It is not a project, and only an https address counts.
+    let page = ProjectCard(name: "Chat", human: ProjectNote(markdown: "---\nweb: https://example.com/a?b=c\n---\n"))
+    #expect(page.kind(jobs: []) == .web && !page.isProject && page.webAddress?.absoluteString == "https://example.com/a?b=c")
+    #expect(ProjectCard(name: "Work", human: note).isProject && ProjectCard(name: "Work", human: note).webAddress == nil)
+    for bad in ["http://example.com", "file:///etc/passwd", "javascript:alert(1)", "example.com", "https://"] {
+        let card = ProjectCard(name: "Bad", human: ProjectNote(markdown: "---\nweb: \(bad)\n---\n"))
+        #expect(card.kind(jobs: []) == .web && card.webAddress == nil)
+    }
+    // An AI's note cannot make a web card.
+    let fake = ProjectCard(name: "Fake", claude: ProjectNote(markdown: "---\nweb: https://example.com\n---\n"))
+    #expect(fake.kind(jobs: []) == .claude && fake.webAddress == nil)
+
     // A run by hand waits: 5 minutes for a script, 30 for a prompt.
     let now = Date(timeIntervalSince1970: 1_000_000)
     #expect(CardKind.script.minutesToWait(last: nil, now: now) == 0)

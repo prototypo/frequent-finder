@@ -124,6 +124,8 @@ public enum VaultSetup {
             From 18:00 to 06:00 the card shows the file next to it with `-night` in its name, when there is one.
           - `columns`: `2` shows the groups as panels in two columns.
           - `updated`: when a job wrote the card. The card shows it above its title.
+          - `web`: an https address, in the owner's note only. The card then shows that web page, on the top
+            level of the Deck, and it is not a project. This property in a note of the AI's does nothing.
           - `id`: the project's id. The card finds its Kanban board by it, also after the note gets a new name.
             The Deck adds it to the owner's notes. Do not change it.
         - Every `## Heading` is a group on the card. Use any headings.

@@ -185,11 +185,11 @@ public struct Vaults: Equatable, Sendable {
     public func pictures(for cards: [ProjectCard], at date: Date = .now) -> [String: URL] {
         let projects = themePictures(), top = usesTwoThemes() ? themePictures(top: true) : projects
         var pictures: [String: URL] = [:]
-        for card in cards where card.human != nil { pictures[card.name.lowercased()] = projects[card.name.lowercased()] }
+        for card in cards where card.isProject { pictures[card.name.lowercased()] = projects[card.name.lowercased()] }
         // A top-level card with no group of its own takes one of the theme's pictures: the same one each time,
         // and a different one for each card while the theme has enough.
         let pool = Set(top.values).sorted { $0.path < $1.path }
-        let names = ([""] + cards.filter { $0.human == nil }.map { $0.name.lowercased() }).sorted()
+        let names = ([""] + cards.filter { !$0.isProject }.map { $0.name.lowercased() }).sorted()
         for (place, name) in names.enumerated() { pictures[name] = top[name] ?? (pool.isEmpty ? nil : pool[place % pool.count]) }
         for card in cards {
             let own = card.human?.properties["picture"].flatMap { Vaults.pictureURL($0, in: human) }
@@ -543,10 +543,23 @@ public struct ProjectCard: Identifiable, Equatable, Sendable {
     /// The owner's value, else the AI's.
     public func property(_ key: String) -> String? { human?.properties[key] ?? claude?.properties[key] }
 
+    /// The card is a project of the owner's: their note makes it, and it is not a web card.
+    /// The top level of the Deck has every other card.
+    public var isProject: Bool { human != nil && human?.properties["web"] == nil }
+
+    /// The page of a web card: the `web` property of the owner's note, an https address.
+    /// Only the owner's note counts, so an AI session cannot make the Deck load a page. Nil when the card is no web
+    /// card, or when the address is not an https address.
+    public var webAddress: URL? {
+        guard let text = human?.properties["web"]?.trimmingCharacters(in: .whitespaces), let url = URL(string: text),
+              url.scheme?.lowercased() == "https", url.host?.isEmpty == false else { return nil }
+        return url
+    }
+
     /// What makes the card. The job that wrote the card says it in the `type` property.
     /// `jobs` are the names of the prompt notes in `Scheduled/`: a card from before that property is found by its name.
     public func kind(jobs: [String]) -> CardKind {
-        if human != nil { return .project }
+        if human != nil { return isProject ? .project : .web }
         if let kind = claude?.properties["type"].flatMap({ CardKind(rawValue: $0.capitalized) }), kind != .project { return kind }
         return jobs.contains { $0.caseInsensitiveCompare(name) == .orderedSame } ? .prompt : .claude
     }
@@ -560,6 +573,8 @@ public enum CardKind: String, Sendable {
     case prompt = "Prompt"
     /// A program in `Scripts/` of the owner's vault: the daily job runs it, and what it prints is the card.
     case script = "Script"
+    /// The owner's note with a `web` property: the card shows that web page.
+    case web = "Web"
 
     /// The least time between two runs of a card by hand, in seconds. Nil for a card that nothing runs.
     /// A script asks a free web service, and a prompt costs money, so key R does not run them over and over.
@@ -567,7 +582,7 @@ public enum CardKind: String, Sendable {
         switch self {
         case .script: 5 * 60
         case .prompt: 30 * 60
-        case .project, .claude: nil
+        case .project, .claude, .web: nil
         }
     }
 

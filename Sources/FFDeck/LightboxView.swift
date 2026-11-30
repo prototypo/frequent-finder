@@ -14,6 +14,7 @@ extension DeckModel {
     /// Opens the Lightbox with the thing that shows now chosen.
     func openLightbox() {
         error = nil
+        leavePage()
         lightbox = LightboxChoice(index: index, board: showsBoard && !bigBoard, terminal: showsTerminal)
     }
 

@@ -177,7 +177,7 @@ extension DeckModel {
 
     /// Opens the "new board" panel for the middle card, when it is a project of the owner's with no board.
     func startBoard() {
-        guard let card, card.human != nil, board == nil else { return }
+        guard let card, card.isProject, board == nil else { return }
         error = nil
         boardSetup = Self.firstColumns
     }
