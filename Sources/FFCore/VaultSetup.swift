@@ -124,9 +124,6 @@ public enum VaultSetup {
             From 18:00 to 06:00 the card shows the file next to it with `-night` in its name, when there is one.
           - `columns`: `2` shows the groups as panels in two columns.
           - `updated`: when a job wrote the card. The card shows it above its title.
-          - `web`: only in a note in `Web/` of the owner's vault, which is a web card and not a project: an https
-            address. The card shows that page, on the top level of the Deck. Each list item of that note with one
-            https link is one more tab. In every other note this property does nothing.
           - `id`: the project's id. The card finds its Kanban board by it, also after the note gets a new name.
             The Deck adds it to the owner's notes. Do not change it.
         - Every `## Heading` is a group on the card. Use any headings.
@@ -157,8 +154,9 @@ public enum VaultSetup {
           Frequent Finder Deck and of the `ff` and `pmt` commands. The two apps, and `ff` when the owner runs it at
           a terminal, change a note when the owner changes a project.
         - `Templates/Project.md`: the shape of a project note.
-        - `Web/`: the owner's web cards, one note for each. The note's `web` line is an https address, and the card
-          shows that page. Each list item with one https link is one more tab. Only the owner puts a note here.
+        - `Web/`: the owner's web cards, one note for each. The note's first heading is the card's name. Each list
+          item with one https link is a page of the card, in a tab with the link's words as its name. A web card is
+          on the top level of the Deck, and it is not a project. Only the owner puts a note here.
         - `Scripts/`: the owner's script cards. The Deck runs each program here every morning, as the owner,
           and what it prints is a card with the program's name. Only the owner puts a program here.
 
@@ -177,6 +175,8 @@ public enum VaultSetup {
         - You may read `\(human)`. **Never write there**, with any tool or shell command.
           If you are not sure where something goes, it goes here. The owner moves what they want to keep.
         - Never put passwords, API keys or tokens in a note.
+        - The owner's vault also has `Web/`, with the notes of the web cards, and `Scripts/`, with the programs of the
+          script cards. Only the owner makes those. A web card or a script card cannot come from this vault.
 
         ## Layout
 

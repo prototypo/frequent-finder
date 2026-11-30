@@ -138,6 +138,20 @@ public struct Vaults: Equatable, Sendable {
         return changed.sorted()
     }
 
+    /// The words of the first heading of a note, of any level: `# Reading` gives "Reading". Nil when the note has
+    /// no heading. The properties at the top and the code blocks are not looked at.
+    public static func firstHeading(in markdown: String) -> String? {
+        var lines = markdown.components(separatedBy: .newlines)[...]
+        if lines.first == "---", let end = lines.dropFirst().firstIndex(of: "---") { lines = lines[(end + 1)...] }
+        var fence: String?
+        for line in lines {
+            guard !isFence(line, &fence), fence == nil, let match = line.wholeMatch(of: #/#{1,6}\s+(.*?)\s*#*\s*/#) else { continue }
+            let words = String(match.1)
+            if !words.isEmpty { return words }
+        }
+        return nil
+    }
+
     /// One card per project name, the two vaults merged, without completed projects. Then the web cards: the notes
     /// in `Web/` of the owner's vault. A web card with the name of another card is left out: a name is one card.
     /// Sorted by the `order` property, then by name. Reads files, so call off the main thread.
@@ -156,9 +170,12 @@ public struct Vaults: Equatable, Sendable {
         }
         let pages = (try? FileManager.default.contentsOfDirectory(at: human.appendingPathComponent("Web"), includingPropertiesForKeys: nil)) ?? []
         for file in pages where file.pathExtension == "md" {
-            let name = file.deletingPathExtension().lastPathComponent
-            guard cards[name.lowercased()] == nil, let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
-            cards[name.lowercased()] = ProjectCard(name: name, human: ProjectNote(markdown: text), isWeb: true)
+            let fileName = file.deletingPathExtension().lastPathComponent
+            guard let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
+            // The note's first heading names the card. A note with no heading has its file name.
+            let name = Vaults.firstHeading(in: text) ?? fileName
+            guard cards[name.lowercased()] == nil else { continue }
+            cards[name.lowercased()] = ProjectCard(name: name, human: ProjectNote(markdown: text), isWeb: true, noteName: fileName)
         }
         func order(_ card: ProjectCard) -> Int { card.property("order").flatMap { Int($0) } ?? .max }
         return cards.values.filter { $0.property("status") != "completed" }.sorted {
@@ -541,19 +558,23 @@ public struct ProjectNote: Equatable, Sendable {
 
 /// What one card shows: the owner's note, the AI's note, or both.
 public struct ProjectCard: Identifiable, Equatable, Sendable {
-    /// The note's file name without `.md`.
+    /// The card's name: the note's file name without `.md`, or for a web card the note's first heading.
     public var name: String
     public var human: ProjectNote?
     public var claude: ProjectNote?
     /// The owner's note is in `Web/`, not in `Projects/`: the card shows web pages. See `webTabs`.
     public var isWeb = false
+    /// The file name of the owner's note, without `.md`, when it is not the card's name: a web card has the name
+    /// of its note's first heading.
+    public var noteName: String?
     public var id: String { name }
 
-    public init(name: String, human: ProjectNote? = nil, claude: ProjectNote? = nil, isWeb: Bool = false) {
+    public init(name: String, human: ProjectNote? = nil, claude: ProjectNote? = nil, isWeb: Bool = false, noteName: String? = nil) {
         self.name = name
         self.human = human
         self.claude = claude
         self.isWeb = isWeb
+        self.noteName = noteName
     }
 
     /// The owner's value, else the AI's.
@@ -563,29 +584,18 @@ public struct ProjectCard: Identifiable, Equatable, Sendable {
     /// The top level of the Deck has every other card.
     public var isProject: Bool { human != nil && !isWeb }
 
-    /// The first page of a web card: the `web` property of its note, an https address.
+    /// The tabs of a web card, at most 9: each list item of its note that is one link to an https address, in the
+    /// order of the note. The link's words are the tab's name; a link with no words has the site's name.
+    /// An address is a tab one time only. Empty when the card is no web card, or when its note names no web page.
     /// A web card is a note in `Web/` of the owner's vault only, so an AI session cannot make the Deck load a page.
-    /// Nil when the card is no web card, or when the address is not an https address.
-    public var webAddress: URL? {
-        guard isWeb, let text = human?.properties["web"]?.trimmingCharacters(in: .whitespaces), let url = URL(string: text),
-              url.scheme?.lowercased() == "https", url.host?.isEmpty == false else { return nil }
-        return url
-    }
-
-    /// The tabs of a web card, at most 9. The first is the `web` address, with the site's name. Then comes each list
-    /// item of the owner's note that is one link to an https address: the link's words are the tab's name.
-    /// An address is a tab one time only. Empty when the card is no web card, or has no https address at all.
     public var webTabs: [WebTab] {
         guard isWeb, let human else { return [] }
         var tabs: [WebTab] = []
-        if let first = webAddress {
-            let host = first.host ?? ""
-            tabs.append(WebTab(name: host.hasPrefix("www.") ? String(host.dropFirst(4)) : host, address: first))
-        }
         for resource in human.sections.flatMap(\.resources) where resource.kind == .url {
-            guard let address = URL(string: resource.location), address.scheme?.lowercased() == "https", address.host?.isEmpty == false,
+            guard let address = URL(string: resource.location), address.scheme?.lowercased() == "https", let host = address.host, !host.isEmpty,
                   !tabs.contains(where: { $0.address == address }) else { continue }
-            tabs.append(WebTab(name: resource.label, address: address))
+            let site = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+            tabs.append(WebTab(name: resource.label == resource.location ? site : resource.label, address: address))
         }
         return Array(tabs.prefix(9))
     }

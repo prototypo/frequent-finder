@@ -543,7 +543,7 @@ final class DeckModel {
     func edit(_ card: ProjectCard?) {
         open {
             guard let card else { return try Launcher.open(Vaults.obsidianURL(vault: vaults.claude)) }
-            try Launcher.open(Vaults.obsidianURL(vault: card.human != nil ? vaults.human : vaults.claude, file: "\(card.isWeb ? "Web" : "Projects")/\(card.name)"))
+            try Launcher.open(Vaults.obsidianURL(vault: card.human != nil ? vaults.human : vaults.claude, file: "\(card.isWeb ? "Web" : "Projects")/\(card.noteName ?? card.name)"))
         }
     }
 
