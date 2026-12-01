@@ -142,12 +142,19 @@ extension DeckModel {
         let wanted = all ? links
             : !markedLinks.isEmpty ? links.filter { markedLinks.contains($0.location) }
             : rows.indices.contains(row) && Self.isWebLink(rows[row]) ? [rows[row]] : []
-        var tabs = linkTabs[card.name] ?? []
-        guard !wanted.isEmpty || !tabs.isEmpty else {
+        guard !wanted.isEmpty || linkTabs[card.name]?.isEmpty == false else {
             error = links.isEmpty ? "\(card.name) has no web links with an https address."
                 : "Choose a web link first, or mark some with Space. ⇧W opens all \(links.count)."
             return
         }
+        openTabs(wanted)
+    }
+
+    /// Adds these links as tabs of the middle project's web card, and shows the card with the first of them.
+    /// A link that has a tab already gets no second one. Key W uses it, and a link row that goes to the web card.
+    func openTabs(_ wanted: [Resource]) {
+        guard let card, card.isProject else { return }
+        var tabs = linkTabs[card.name] ?? []
         error = nil
         var first: Int?
         for link in wanted {
@@ -298,9 +305,9 @@ struct WebCardBody: View {
         let tab = tabs.count > 1 ? "1–\(tabs.count) tab" : ""
         if model.pageHasKeys && isHero {
             return ["The keys go to the page.", "⌘esc the Deck's keys", "⌘\\ fill password", "⌘[ ⌘] back, forward", "⌘R load again", tab.isEmpty ? "" : "⌘" + tab,
-                    isLinks ? "⌘W close tab" : ""].filter { !$0.isEmpty }.joined(separator: "     ")
+                    isLinks ? "⌘W close tab" : "", isLinks ? "⇧↑ applications" : ""].filter { !$0.isEmpty }.joined(separator: "     ")
         }
-        return (isLinks ? ["⏎ or a click: type in the page", tab, "⌘W close tab", "⇧⌘W close all", "esc applications"]
+        return (isLinks ? ["⏎ or a click: type in the page", tab, "⌘W close tab", "⇧⌘W close all", "⇧↑ or esc applications"]
             : ["⏎ or a click: type in the page", tab, "← → card", "E edit", "L lightbox", "esc hide"]).filter { !$0.isEmpty }.joined(separator: "     ")
     }
 

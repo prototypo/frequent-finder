@@ -296,7 +296,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         quitAsked = false
         if model.pageHasKeys {
-            // A web page takes every key, Esc too. Command-Esc comes out: the Deck's own keys work again.
+            // A Shift-arrow that is a move from this place is the Deck's, in a web page too: the Shift-arrows always
+            // move in the Deck. From a project's web card that is shift-up, to the application card. From a web card
+            // of the top level it is shift-down, to the project cards. A held key goes one step only.
+            if modifiers.isEmpty, event.modifierFlags.contains(.shift),
+               let move: BelowMove = Int(event.keyCode) == kVK_UpArrow ? .up : Int(event.keyCode) == kVK_DownArrow ? .down : nil,
+               move.leavesPage(below: model.below, onProjects: model.onProjects) {
+                if !event.isARepeat {
+                    if move == .up {
+                        model.hideLinks()
+                    } else {
+                        model.leavePage()
+                        model.switchLevel()
+                    }
+                }
+                return true
+            }
+            // A web page takes every other key, Esc too. Command-Esc comes out: the Deck's own keys work again.
             guard modifiers == .command else { return false }
             let page = model.shownPage?.view
             // The Deck has no Edit menu, so it sends these to the page itself.

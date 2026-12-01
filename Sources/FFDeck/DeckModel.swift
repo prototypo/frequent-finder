@@ -547,6 +547,8 @@ final class DeckModel {
         }
         // The application card is the owner's. On a card, a row can be from the AI's note.
         let fromClaude = below == .card ? false : groups(of: card).first { $0.lines.contains { $0.row == row } }?.fromClaude ?? false
+        // The owner's rule: an item opens in the project's position for the app that opens it, if the project has one.
+        if target(of: resource) == .webCard { return openTabs([resource]) }
         open {
             switch resource.kind {
             case .repo: try Launcher.openTerminal(at: resource.location, app: Vaults.terminal(config: nil))
@@ -554,6 +556,26 @@ final class DeckModel {
             default: try Launcher.open(resource.location)
             }
         }
+    }
+
+    /// The bundle ID of the app that opens a row: the terminal app of the settings for a repository, Obsidian for a
+    /// note, else the app that macOS opens the file or the link with. Nil when no app opens it.
+    func openerID(of resource: Resource) -> String? {
+        switch resource.kind {
+        case .repo: return Vaults.terminal(config: nil).bundleID
+        case .note: return "md.obsidian"
+        default:
+            // A location is an address with a scheme, or a path on the disk.
+            let url = URL(string: resource.location).flatMap { $0.scheme == nil ? nil : $0 } ?? URL(fileURLWithPath: resource.location)
+            return NSWorkspace.shared.urlForApplication(toOpen: url).flatMap { Bundle(url: $0)?.bundleIdentifier }
+        }
+    }
+
+    /// Where a row of the middle card opens, or a link in its text. A card that is no project card has no
+    /// positions: its items open outside the Deck, as before.
+    func target(of resource: Resource) -> RowTarget {
+        guard let card, card.isProject else { return .outside }
+        return layout(of: card).target(openerID: openerID(of: resource), isWebLink: Self.isWebLink(resource)) { RealApps.bundleID(named: $0) }
     }
 
     /// Shows an open task on its project's board, with the task chosen.
@@ -601,6 +623,8 @@ final class DeckModel {
             anchor = id
             return
         }
+        let link = Resource(label: url.absoluteString, target: url.absoluteString)
+        if target(of: link) == .webCard { return openTabs([link]) }
         open { try Launcher.open(url.absoluteString) }
     }
 
