@@ -38,8 +38,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.overlay = { [weak self] behindWindow in self?.setOverlay(behindWindow: behindWindow) }
         model.screenFrame = { [weak self] in self?.panel.screen?.frame ?? NSScreen.screens[0].frame }
         // A different app is the front app now: Shift-up belongs to the Deck only while the app of a window card is in front.
-        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.syncShiftUp() }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
+            MainActor.assumeIsolated { self?.frontChanged(to: pid) }
+        }
+        // An app that quits takes its windows with it.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            guard let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier else { return }
+            MainActor.assumeIsolated { self?.appQuit(pid) }
         }
         installEditMenu()
         NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel, .leftMouseDown]) { [weak self] event in
@@ -120,10 +126,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     /// The Passwords window is gone and the Deck has the keys again: they go back to the page.
+    /// Or the owner clicked the Deck while it was the background of a window card.
     func windowDidBecomeKey(_ notification: Notification) {
-        guard waitsForPasswords else { return }
+        guard waitsForPasswords else { return comeBack() }
         waitsForPasswords = false
         model.usePage()
+    }
+
+    /// The owner comes to the Deck while its overlay is on the level of normal windows: with a click on it, the task
+    /// switcher or the Dock. At a window card, the project's window comes in front again and gets the keys: the
+    /// overlay must never cover it. At any other place the project's window went while a different app was in front,
+    /// and the overlay goes up now.
+    private func comeBack() {
+        guard panel.isVisible, panel.level == .normal else { return }
+        if model.showsWindow { model.showWindowAgain() } else { setOverlay(behindWindow: false) }
+    }
+
+    /// A different app is the front app.
+    private func frontChanged(to pid: pid_t?) {
+        // The app of the window card quit while it was in front, and this news came before the news of its end.
+        if shiftUp != nil, let shown = model.shownWindow, NSRunningApplication(processIdentifier: shown.pid)?.isTerminated ?? true { appQuit(shown.pid) }
+        syncShiftUp()
+        // The app of the window card is in front again, with the project's window as its main window: the overlay
+        // goes directly behind that window again, in front of the windows of the app that was in front.
+        guard panel.isVisible, let shown = model.shownWindow, shown.pid == pid, let main = RealWindows.mainWindow(of: shown.pid), CFEqual(main, shown.window),
+              let number = RealWindows.number(of: shown.window, pid: shown.pid) else { return }
+        panel.order(.below, relativeTo: Int(number))
+    }
+
+    /// An app quit: the Deck forgets its windows. The Shift-up hot key says if that app was in front with its window card.
+    private func appQuit(_ pid: pid_t) {
+        let wasFront = shiftUp != nil && model.shownWindow?.pid == pid
+        RealWindows.unwatch(pid)
+        for (key, held) in model.heldWindows where held.pid == pid { model.windowGone(key, appWasFront: wasFront) }
+        syncShiftUp()
     }
 
     /// The Deck is the active app again. After the Passwords window, its panel takes the keys again.
@@ -133,6 +169,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             panel.makeKey()
         } else if isReady, !panel.isVisible {
             show()
+        } else {
+            comeBack()
         }
     }
 
@@ -157,6 +195,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// the overlay, the overlay covers all other windows, and the menu bar shows the menus of the real app.
     private func setOverlay(behindWindow: Bool) {
         panel.level = behindWindow ? .normal : Self.overlayLevel
+        // A hidden Deck stays hidden: `show()` puts the overlay where the model's place needs it.
+        guard panel.isVisible else { return }
         panel.orderFrontRegardless()
         if !behindWindow {
             panel.makeKey()
@@ -182,15 +222,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func show() {
-        // The Deck comes back while a window card shows: the application card shows, with the keys.
-        if model.showsWindow { model.enter(.card) }
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.screens[0]
         panel.setFrame(screen.frame, display: true)
+        panel.level = model.showsWindow ? .normal : Self.overlayLevel
         panel.orderFrontRegardless()
-        panel.makeKey()
-        // The active app, so the task switcher shows the Deck as the app in front.
-        if !NSApp.isActive { NSApp.activate() }
-        model.focusTerminal()
+        if model.showsWindow {
+            // The Deck comes back at a window card: the project's window comes in front of it and gets the keys.
+            // If the window is gone, the application card shows.
+            model.showWindowAgain()
+        } else {
+            panel.makeKey()
+            // The active app, so the task switcher shows the Deck as the app in front.
+            if !NSApp.isActive { NSApp.activate() }
+            model.focusTerminal()
+        }
         model.reload()
     }
 
@@ -314,7 +359,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             // On the board a sideways scroll does nothing: the columns scroll up and down only. The same in a web page.
             // The same on the application card: its left and right are its apps, not the next project.
             // The same in the terminal. It did nothing there before, when the terminal showed only with its board.
-            guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY), !model.showsBoard, !model.showsTerminal, model.below != .card, !model.pageHasKeys else { return false }
+            // The same on the background of a window card: the one move from it is shift-up.
+            guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY), !model.showsBoard, !model.showsTerminal, model.below != .card, !model.pageHasKeys, !model.showsWindow else { return false }
             let delta = event.scrollingDeltaX
             // One card per swipe: skip the glide after the fingers lift, and wait between steps.
             if event.momentumPhase.isEmpty, abs(delta) > (event.hasPreciseScrollingDeltas ? 8 : 0.5), Date().timeIntervalSince(lastScroll) > 0.45 {

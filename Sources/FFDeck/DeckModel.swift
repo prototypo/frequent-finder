@@ -43,6 +43,8 @@ final class DeckModel {
     @ObservationIgnored var heldWindows: [String: (pid: pid_t, window: AXUIElement)] = [:]
     /// The Deck is at work on a window card: it waits for an app or for a window. A second request does nothing.
     @ObservationIgnored var startsWindow = false
+    /// The Deck is at work to show a window card again. A second request in that time does nothing.
+    @ObservationIgnored var showsWindowAgain = false
     /// True puts the Deck's overlay on the level of normal windows, in front of them: it is then the background of a
     /// real window. False puts it on its own level again, above the menu bar, with the keys. The app delegate sets it.
     @ObservationIgnored var overlay: (_ behindWindow: Bool) -> Void = { _ in }
@@ -451,6 +453,7 @@ final class DeckModel {
             if jobs != self.jobs { self.jobs = jobs }
             if scripts != self.scripts { self.scripts = scripts }
             if layouts != self.layouts { self.layouts = layouts }
+            forgetWindowsWithNoPosition()
             if board == nil, !bigBoard {
                 hideBoard()
                 // The board that showed is gone: `pmt` deleted it, or the other Mac did.

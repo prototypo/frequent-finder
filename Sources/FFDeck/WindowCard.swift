@@ -110,6 +110,13 @@ extension DeckModel {
             }
         }
         guard let window else { throw WindowProblem(text: "\(name) made no new window in time.") }
+        if heldWindows[key] == nil {
+            // The owner can close the window at any time. The check is for a watch that tells late, after the Deck
+            // has a new window for the same project.
+            RealWindows.watch(window, of: pid) { [weak self] in
+                if let self, let held = heldWindows[key], CFEqual(held.window, window) { windowGone(key) }
+            }
+        }
         heldWindows[key] = (pid, window)
         guard !RealWindows.isFullScreen(window) else {
             throw WindowProblem(text: "The \(name) window of \(card.name) is full screen. Take it out of full screen, then go to \(name) again.")
@@ -132,6 +139,58 @@ extension DeckModel {
     /// stays where it is, open, behind the overlay. `settle()` calls this.
     func leaveWindow() {
         overlay(false)
+    }
+
+    /// The window of this key is gone, or its app quit. The Deck forgets it; if it shows, the application card shows.
+    /// The Deck takes the keys only when the owner was there: the front app is the Deck, or is the app of the window,
+    /// or was that app when it quit (`appWasFront`). If a different app is in front, the Deck does not come in front
+    /// of it: the overlay goes up when the owner next comes to the Deck.
+    func windowGone(_ key: String, appWasFront: Bool = false) {
+        let shows = card.flatMap { card in shownRealApp.map { windowKey(card, $0) } } == key
+        let pid = heldWindows.removeValue(forKey: key)?.pid
+        guard shows else { return }
+        below = .card
+        row = min(row, max(rows.count - 1, 0))
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        if appWasFront || front == ProcessInfo.processInfo.processIdentifier || (front != nil && front == pid) { overlay(false) }
+    }
+
+    /// Shows the window card that `below` names again: after a click on the background, after the Deck was hidden.
+    /// A raise of the window alone leaves the keys with the Deck. What works: the Deck becomes the active app, then
+    /// it shows the window card as it does from the application card.
+    func showWindowAgain() {
+        guard let card, let app = shownRealApp, !showsWindowAgain else { return }
+        let key = windowKey(card, app)
+        showsWindowAgain = true
+        NSApp.activate(ignoringOtherApps: true)
+        Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            showsWindowAgain = false
+            // The owner went to a different place in that time.
+            guard self.card.map({ windowKey($0, app) }) == key, shownRealApp == app else { return }
+            guard let held = heldWindows[key], RealWindows.isThere(held.window, of: held.pid) else { return windowGone(key, appWasFront: true) }
+            guard !RealWindows.isFullScreen(held.window) else {
+                // The window is there, but it cannot go in the card's place. The Deck keeps it for the next visit.
+                enter(.card)
+                error = "The \(app) window of \(card.name) is full screen. Take it out of full screen, then go to \(app) again."
+                return
+            }
+            RealWindows.unminimise(held.window)
+            RealWindows.place(held.window, at: WindowPlace.window(onScreen: screenFrame(), primaryHeight: NSScreen.screens[0].frame.height))
+            overlay(true)
+            RealWindows.raise(held.window)
+            NSRunningApplication(processIdentifier: held.pid)?.activate()
+        }
+    }
+
+    /// The owner changed the application files: a window of an app that its project has at no position now is not
+    /// the Deck's any more. The window stays open.
+    func forgetWindowsWithNoPosition() {
+        for key in Array(heldWindows.keys) {
+            guard let slash = key.lastIndex(of: "/") else { continue }
+            let project = String(key[..<slash]), app = String(key[key.index(after: slash)...])
+            if layouts[project]?.position(of: .real(app)) == nil { windowGone(key) }
+        }
     }
 }
 

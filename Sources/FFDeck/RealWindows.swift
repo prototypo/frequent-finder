@@ -92,4 +92,77 @@ enum RealWindows {
     static func isThere(_ window: AXUIElement, of pid: pid_t) -> Bool {
         windows(of: pid).contains { CFEqual($0, window) }
     }
+
+    /// The window's frame. It counts y down from the top of the first screen, as the window server does.
+    private static func frame(of window: AXUIElement) -> CGRect? {
+        var position: CFTypeRef?, size: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &position) == .success,
+              AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &size) == .success,
+              let position, let size, CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
+        var point = CGPoint.zero, extent = CGSize.zero
+        guard AXValueGetValue(position as! AXValue, .cgPoint, &point), AXValueGetValue(size as! AXValue, .cgSize, &extent) else { return nil }
+        return CGRect(origin: point, size: extent)
+    }
+
+    /// The window's number in the window server's list: the front-most window of this app with the same frame.
+    // ponytail: found by its frame, because the public API gives a window no number. Two windows of one app in the
+    // same place give the front one; that is the right one after a raise.
+    static func number(of window: AXUIElement, pid: pid_t) -> CGWindowID? {
+        guard let frame = frame(of: window) else { return nil }
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        for info in list where (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid && (info[kCGWindowLayer as String] as? NSNumber)?.intValue == 0 {
+            guard let bounds = (info[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) }) else { continue }
+            if abs(bounds.minX - frame.minX) <= 1, abs(bounds.minY - frame.minY) <= 1, abs(bounds.width - frame.width) <= 1, abs(bounds.height - frame.height) <= 1 {
+                return (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value
+            }
+        }
+        return nil
+    }
+
+    /// One window that the Deck watches, and what to do when it closes.
+    private final class Watch {
+        let pid: pid_t
+        let observer: AXObserver
+        let gone: @MainActor () -> Void
+        init(pid: pid_t, observer: AXObserver, gone: @escaping @MainActor () -> Void) {
+            self.pid = pid
+            self.observer = observer
+            self.gone = gone
+        }
+    }
+
+    private static var watches: [ObjectIdentifier: Watch] = [:]
+
+    /// Calls `gone` one time when the window closes. An app that quits does not always say that its windows closed:
+    /// see `unwatch`.
+    static func watch(_ window: AXUIElement, of pid: pid_t, gone: @escaping @MainActor () -> Void) {
+        var made: AXObserver?
+        let callback: AXObserverCallback = { _, _, _, context in
+            guard let context else { return }
+            // The observer is on the main run loop, so this is the main thread.
+            MainActor.assumeIsolated { RealWindows.closed(ObjectIdentifier(Unmanaged<Watch>.fromOpaque(context).takeUnretainedValue())) }
+        }
+        guard AXObserverCreate(pid, callback, &made) == .success, let observer = made else { return }
+        let watch = Watch(pid: pid, observer: observer, gone: gone)
+        guard AXObserverAddNotification(observer, window, kAXUIElementDestroyedNotification as CFString, Unmanaged.passUnretained(watch).toOpaque()) == .success else { return }
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
+        // The list keeps the watch alive for the callback.
+        watches[ObjectIdentifier(watch)] = watch
+    }
+
+    private static func closed(_ id: ObjectIdentifier) {
+        guard let watch = stop(id) else { return }
+        watch.gone()
+    }
+
+    private static func stop(_ id: ObjectIdentifier) -> Watch? {
+        guard let watch = watches.removeValue(forKey: id) else { return nil }
+        CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(watch.observer), .commonModes)
+        return watch
+    }
+
+    /// The app quit: the Deck stops the watch of its windows. `gone` is not called.
+    static func unwatch(_ pid: pid_t) {
+        for (id, watch) in watches where watch.pid == pid { _ = stop(id) }
+    }
 }
