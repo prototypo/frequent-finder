@@ -285,7 +285,7 @@ result. On this Mac, on 2026-12-01:
 | `prototype-window-identity.swift` | The menu item "New Window", pressed through the Accessibility API, makes one new window in Safari and in iTerm in 0.4 s. A link that is opened in the background goes into that new window, because it is the app's main window. The window is found again after its title changes. A TextEdit window says which file it shows. |
 | `prototype-window-backdrop.swift` | A panel on the level of normal windows comes to the front; then the real window is raised and its app becomes the front app. The order is: the real window, the panel, all other windows. The owner's other Safari window stays behind the panel. |
 | `prototype-shift-up-hotkey.swift` | `RegisterEventHotKey` takes Shift-up with no new permission, and it gets the key while a different app is the front app. |
-| `prototype-window-fullscreen.swift` | A panel as large as the screen, made as the Deck makes its overlay, on the laptop screen and on a second screen. It goes from the overlay's level down to the level of normal windows and up again. On the lower level the real window is directly in front of it, in the exact place, and the menu bar is above it. Shift-up goes back. An `AXObserver` tells the panel in 0.1 s that the window closed. A click on the panel: see "While a window card shows". |
+| `prototype-window-fullscreen.swift` | A panel as large as the screen, made as the Deck makes its overlay, on the laptop screen and on a second screen. It goes from the overlay's level down to the level of normal windows and up again. On the lower level the real window is directly in front of it, in the exact place, and the menu bar is above it. Shift-up goes back. An `AXObserver` tells the panel in 0.1 s that the window closed. A click on the panel: see "While a window card shows". The owner saw the menu bar while the real window showed. The owner's Dock hides by itself, so it was not in view; a Dock that always shows is not tested. |
 
 ## Not proved: check these first
 
@@ -294,9 +294,7 @@ These things are not proved, and the plan checks them before it builds on them:
 1. The Accessibility permission of the Deck's app stays after a new build, when the app has the certificate.
 2. The Deck's own process does what the test process did. The test was a small process with no Dock icon. The Deck
    is a normal app with a Dock icon.
-3. The Dock and the menu bar, by eye, while a window card shows. The window list says that the menu bar is above
-   the panel. No person looked.
-4. A Mac that is not in English: the menu item has a different name there. Stage 1 says so in the README.
+3. A Mac that is not in English: the menu item has a different name there. Stage 1 says so in the README.
 
 ## Approaches
 
