@@ -121,6 +121,53 @@ what it opens. A file or a repository inside the project folder shows as a path 
 An earlier version kept the list in `~/.config/frequent-finder/projects.json`. The first start of an app with the
 notes gives that file the name `projects-moved-to-the-vault.json`. Nothing reads it after that.
 
+## The application card
+
+In Frequent Finder Deck, each project card has an application card one step below it. The application card has three
+positions: left, right and down. Each position holds one app.
+
+```
+                [ Project card ]
+                       |
+[ left app ] -- [ application card ] -- [ right app ]
+                       |
+                 [ down app ]
+```
+
+The apps are `board` (the project's Kanban board), `terminal` (the project's terminal) and `web` (the web card of the
+project's links). You say which app is in which position in a note in your vault, `Applications/<Project name>.md`:
+
+```
+---
+left: board
+right: web
+down: terminal
+---
+Any text. The application card shows it.
+```
+
+- `left`, `right` and `down` each take one word: `board`, `terminal`, `web` or `none`. `none` makes a position empty.
+- `Applications/Default.md` has the same format. It is for every project with no file of its own.
+- The three positions come from one file, as a set: the project's file when it names a position, else the default
+  file, else the Deck's own layout, which is the one above. In the file that sets them, a position that is not named
+  is empty.
+- A file with no position gives only its text. Thus a project can have its own text and the default positions.
+- An app can be in one position only. The card tells you when a file has a word it does not know, or an app in two positions.
+- A list item with one link is a row on the card: Return opens it.
+
+| Where you are | Key | Where you go |
+| --- | --- | --- |
+| A project card | Shift-down | Its application card |
+| The application card | Left, Right, Shift-down | The app in that position |
+| The application card | Up, Down | A row of the card's text |
+| The application card | Shift-up | The project card |
+| An app | Shift-up | The application card |
+
+On the application card, E opens its file in Obsidian, T changes the theme, L opens the Lightbox, and Esc hides the Deck.
+
+The Deck reads these files from your vault only, never from the AI's vault, and it never writes them. When you give a
+project a new name in the app or with `ff`, its application file gets the new name too.
+
 ## Development
 
 ```bash
