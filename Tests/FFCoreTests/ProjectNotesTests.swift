@@ -113,3 +113,28 @@ private func vaultsForTest() throws -> (vaults: Vaults, root: String) {
     try change { $0.removeLast() }
     #expect(vaults.projects().map(\.name) == ["Rest"] && FileManager.default.fileExists(atPath: root + "/Trash/Work.md"))
 }
+
+@Test func aNewNameRenamesTheApplicationFile() throws {
+    let (vaults, _) = try vaultsForTest()
+    let notes = vaults.human.appendingPathComponent("Projects"), applications = vaults.human.appendingPathComponent("Applications")
+    try FileManager.default.createDirectory(at: applications, withIntermediateDirectories: true)
+    for name in ["Work", "Play", "Stay"] {
+        try "---\ntype: project\n---\n".write(to: notes.appendingPathComponent(name + ".md"), atomically: true, encoding: .utf8)
+    }
+    // "work.md" has other letter case than its project. "Moved.md" has the new name of "Stay", and is there already.
+    for (name, text) in [("work.md", "w"), ("Play.md", "p"), ("Stay.md", "s"), ("Moved.md", "kept")] {
+        try text.write(to: applications.appendingPathComponent(name), atomically: true, encoding: .utf8)
+    }
+    let before = vaults.projects()
+    var after = before
+    after[after.firstIndex { $0.name == "Work" }!].name = "Rest"
+    after[after.firstIndex { $0.name == "Stay" }!].name = "Moved"
+    after.removeAll { $0.name == "Play" }
+    try vaults.apply(from: before, to: after, mayWriteOwner: true)
+    func text(_ name: String) -> String? { try? String(contentsOf: applications.appendingPathComponent(name), encoding: .utf8) }
+    #expect(text("Rest.md") == "w" && text("work.md") == nil)
+    // A removed project's application file stays.
+    #expect(text("Play.md") == "p")
+    // A new name never replaces an application file that is there.
+    #expect(text("Moved.md") == "kept" && text("Stay.md") == "s")
+}
