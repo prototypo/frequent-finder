@@ -25,6 +25,7 @@ extension DeckModel {
         case .board: board(of: card) != nil
         case .terminal: openTerminals.contains(card.name)
         case .web: linkTabs[card.name] != nil
+        case .real: false
         }
     }
 
@@ -97,6 +98,7 @@ struct LightboxView: View {
                                         case .board: boardTile(i)
                                         case .terminal: terminalTile(i)
                                         case .web: linksTile(i)
+                                        case .real: EmptyView()
                                         }
                                     }
                                 }

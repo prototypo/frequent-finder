@@ -1,13 +1,53 @@
 import Foundation
 
-/// An app that a position below a project card can hold. The raw value is its word in an application file.
-public enum DeckApp: String, CaseIterable, Sendable {
+/// An app that a position below a project card can hold: one of the Deck's own three, or a real app of the Mac.
+public enum DeckApp: Hashable, Sendable {
     /// The project's Kanban board.
     case board
     /// The project's terminal.
     case terminal
     /// The web card of the project's links.
     case web
+    /// A real app: an app on the Mac that is not a part of the Deck. By the name that the owner wrote, such as "Safari".
+    case real(String)
+
+    /// The Deck's own apps, in the order of the Lightbox.
+    public static let own: [DeckApp] = [.board, .terminal, .web]
+
+    /// From a word of an application file. Nil for `none` and for an empty word. The words of the Deck's own apps
+    /// win, in any letter case: `Terminal` is the Deck's terminal card. Every other word is the name of a real app.
+    public init?(word: String) {
+        let word = word.trimmingCharacters(in: .whitespaces)
+        switch word.lowercased() {
+        case "", "none": return nil
+        case "board": self = .board
+        case "terminal": self = .terminal
+        case "web": self = .web
+        default: self = .real(word)
+        }
+    }
+
+    public var isReal: Bool {
+        if case .real = self { true } else { false }
+    }
+
+    /// The app's word in an application file. For a real app, its name as the owner wrote it.
+    public var word: String {
+        switch self {
+        case .board: "board"
+        case .terminal: "terminal"
+        case .web: "web"
+        case .real(let name): name
+        }
+    }
+
+    /// Letter case does not count in the name of a real app: `Safari` and `safari` are one app.
+    private var key: String {
+        if case .real(let name) = self { "real " + name.lowercased() } else { word }
+    }
+
+    public static func == (one: DeckApp, other: DeckApp) -> Bool { one.key == other.key }
+    public func hash(into hasher: inout Hasher) { hasher.combine(key) }
 }
 
 /// A position round a project's application card. The raw value is its property in an application file.
@@ -52,19 +92,23 @@ public struct ApplicationLayout: Equatable, Sendable {
     public var apps: [AppPosition: DeckApp]
     /// The card's text, as the groups of a note.
     public var sections: [NoteSection]
-    /// What the card must tell the owner: a word the Deck does not know, an app in two positions, a file it cannot read.
+    /// What the card must tell the owner: an app that is not on this Mac, an app in two positions, a file it cannot read.
     public var messages: [String]
     /// The file that key E opens, as a place in the owner's vault without `.md`. Nil when no file is there.
     public var file: String?
+    /// The file whose properties set the positions, as `file`. Nil when the positions are the Deck's own.
+    public var setBy: String?
 
     /// The Deck's own layout, for a vault where no file sets the positions.
     public static let standard: [AppPosition: DeckApp] = [.left: .board, .right: .web, .down: .terminal]
 
-    public init(apps: [AppPosition: DeckApp] = ApplicationLayout.standard, sections: [NoteSection] = [], messages: [String] = [], file: String? = nil) {
+    public init(apps: [AppPosition: DeckApp] = ApplicationLayout.standard, sections: [NoteSection] = [], messages: [String] = [], file: String? = nil,
+                setBy: String? = nil) {
         self.apps = apps
         self.sections = sections
         self.messages = messages
         self.file = file
+        self.setBy = setBy
     }
 
     /// From the texts of the project's file and of the default file. `file` is as the property above.
@@ -72,20 +116,32 @@ public struct ApplicationLayout: Equatable, Sendable {
     /// - The three positions come from one file, as a set: the first of the two that has one or more of the
     ///   properties `left`, `right` and `down`. With none, they are the Deck's own. In that file, a property that
     ///   is not there makes its position empty, as the word `none` does.
-    public init(project: (file: String, markdown: String)?, standard: (file: String, markdown: String)?) {
+    /// - A word that is no app of the Deck is the name of a real app. `isOnThisMac` says if this Mac has an app
+    ///   with that name: the owner's vault is on more than one Mac. `<position> window` says how a real app gets
+    ///   its window. The one word is `own`, which it also is when the property is not there.
+    public init(project: (file: String, markdown: String)?, standard: (file: String, markdown: String)?,
+                isOnThisMac: (String) -> Bool = { _ in true }) {
         let sources = [project, standard].compactMap { $0 }.map { (file: $0.file, note: ProjectNote(markdown: $0.markdown)) }
         self.init(sections: sources.first?.note.sections ?? [], file: sources.first?.file)
         guard let source = sources.first(where: { source in AppPosition.allCases.contains { source.note.properties[$0.rawValue] != nil } }) else { return }
         apps = [:]
+        setBy = source.file
         for position in AppPosition.allCases {
-            guard let word = source.note.properties[position.rawValue], word.lowercased() != "none" else { continue }
-            guard let app = DeckApp(rawValue: word.lowercased()) else {
-                messages.append("\(source.file).md: “\(word)” is not a word for `\(position.rawValue)`. The words are board, terminal, web and none.")
-                continue
+            guard let word = source.note.properties[position.rawValue], let app = DeckApp(word: word) else { continue }
+            if case .real(let name) = app {
+                guard isOnThisMac(name) else {
+                    messages.append("\(source.file).md: no app with the name “\(name)” is on this Mac, so `\(position.rawValue)` is empty. "
+                        + "The words for the Deck's own apps are board, terminal, web and none.")
+                    continue
+                }
+                if let kind = source.note.properties["\(position.rawValue) window"], kind.lowercased() != "own" {
+                    messages.append("\(source.file).md: “\(kind)” is not a word for `\(position.rawValue) window`. The word is own. `\(position.rawValue)` is empty.")
+                    continue
+                }
             }
             if let first = self.position(of: app) {
                 // An app can be in one position only: the first one counts.
-                messages.append("\(source.file).md: \(app.rawValue) is in two positions. It stays at `\(first.rawValue)`, and `\(position.rawValue)` is empty.")
+                messages.append("\(source.file).md: \(app.word) is in two positions. It stays at `\(first.rawValue)`, and `\(position.rawValue)` is empty.")
                 continue
             }
             apps[position] = app
@@ -96,10 +152,11 @@ public struct ApplicationLayout: Equatable, Sendable {
         AppPosition.allCases.first { apps[$0] == app }
     }
 
-    /// The apps with a position in the order left, down, right; then the others in the order board, terminal, web.
+    /// The apps with a position in the order left, down, right; then the Deck's own apps with none, in the order
+    /// board, terminal, web.
     /// An app with no position can still show: key W, a task link and the search open one.
     public var ordered: [DeckApp] {
-        AppPosition.allCases.compactMap { apps[$0] } + DeckApp.allCases.filter { position(of: $0) == nil }
+        AppPosition.allCases.compactMap { apps[$0] } + DeckApp.own.filter { position(of: $0) == nil }
     }
 
     /// The place after a Shift-arrow. Nil is the project card. The same place when the key does nothing.
@@ -123,7 +180,7 @@ extension Vaults {
     /// for this: an AI session must not decide what runs. A project's file has the project's name, by the rule
     /// for the project notes, and letter case does not count. A file that is there but cannot be read counts as
     /// not there, and the card says so. Reads files, so call off the main thread.
-    public func applicationLayout(for project: String) -> ApplicationLayout {
+    public func applicationLayout(for project: String, isOnThisMac: (String) -> Bool = { RealApps.url(named: $0) != nil }) -> ApplicationLayout {
         let folder = human.appendingPathComponent("Applications")
         let files = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == "md" }
         var unread: [String] = []
@@ -138,7 +195,7 @@ extension Vaults {
             }
             return (place, text)
         }
-        var layout = ApplicationLayout(project: source(VaultSetup.fileName(for: project)), standard: source("Default"))
+        var layout = ApplicationLayout(project: source(VaultSetup.fileName(for: project)), standard: source("Default"), isOnThisMac: isOnThisMac)
         layout.messages = unread + layout.messages
         return layout
     }

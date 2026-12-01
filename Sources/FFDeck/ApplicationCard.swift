@@ -34,6 +34,8 @@ extension DeckModel {
         case .app(.board): showBoard()
         case .app(.terminal): showTerminal()
         case .app(.web): showWeb()
+        // A real app: its window card comes with the next step of the work.
+        case .app(.real): break
         }
     }
 
@@ -138,6 +140,7 @@ struct ApplicationCard: View {
         case .board: "Board"
         case .terminal: "Terminal"
         case .web: "Web"
+        case .real(let name): name
         }
     }
 }
