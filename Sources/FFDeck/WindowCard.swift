@@ -25,6 +25,11 @@ extension DeckModel {
     /// A window card shows: a real app has the keys, and the Deck is its background.
     var showsWindow: Bool { shownRealApp != nil }
 
+    /// A window card can come in front now: the Deck is on the screen, and nothing of the Deck is open over the
+    /// cards. The Deck waits for an app and for a window; in that time the owner can hide the Deck or open the
+    /// Lightbox. A real app must never come in front of what the owner went to.
+    var canShowWindow: Bool { overlayShows() && lightbox == nil && !bigBoard && searchText == nil }
+
     /// The key of a project's window in `heldWindows`.
     func windowKey(_ card: ProjectCard, _ app: String) -> String { card.name.lowercased() + "/" + app.lowercased() }
 
@@ -64,8 +69,9 @@ extension DeckModel {
             defer { startsWindow = false }
             do {
                 let held = try await projectWindow(of: card, app: name, at: url, bundleID: bundleID, opening: item)
-                // The owner went to a different place while the Deck waited: nothing shows.
-                guard self.card?.name == card.name, below == from else { return }
+                // The owner went to a different place while the Deck waited, or hid the Deck: nothing shows.
+                // The Deck keeps the window for the next visit.
+                guard self.card?.name == card.name, below == from, canShowWindow else { return }
                 // The window is in the card's place before the overlay goes down, so the owner sees no jump.
                 RealWindows.place(held.window, at: WindowPlace.window(onScreen: screenFrame(), primaryHeight: NSScreen.screens[0].frame.height))
                 // `below` first: the Deck hides when its overlay loses the keys, but not while a window card shows.
@@ -133,6 +139,7 @@ extension DeckModel {
         }
         let fullScreen = "The \(name) window of \(card.name) is full screen. Take it out of full screen, then go to \(name) again."
         if let item {
+            let before = RealWindows.mainWindow(of: pid)
             if let window {
                 guard !RealWindows.isFullScreen(window) else { throw WindowProblem(text: fullScreen) }
                 // An app opens an item in its main window, or makes a window for it that is then its main window.
@@ -141,11 +148,22 @@ extension DeckModel {
             }
             // In the background: the Deck keeps the keys until the window is ready.
             do { try Launcher.open("-g", "-b", bundleID, item) } catch { throw WindowProblem(text: "\(error)") }
-            // ponytail: a fixed pause for the app to take the item, so the main window is the one with the item and
-            // not the one from before. Watch for a new window or a changed title if an app is slower than this.
-            try? await Task.sleep(for: .milliseconds(500))
-            guard let main = await wait(started ? 15 : 3, for: { RealWindows.mainWindow(of: pid) }) else {
-                throw WindowProblem(text: "\(name) showed no window for the item in time.", itemIsOpen: true)
+            let main: AXUIElement?
+            if window != nil {
+                // The main window was the project's own. The item is in it, or in a new window that is now the main one.
+                // ponytail: a fixed pause for the app to take the item. An app slower than this gives the project's
+                // old window, which is the project's too.
+                try? await Task.sleep(for: .milliseconds(500))
+                main = await wait(started ? 15 : 3, for: { RealWindows.mainWindow(of: pid) })
+            } else {
+                // The Deck has no window of this app for the project, so the main window from before is the owner's.
+                // Only a main window that is a different one has the item. The Deck never takes the old one.
+                main = await wait(started ? 15 : 3) {
+                    RealWindows.mainWindow(of: pid).flatMap { now in before.map { CFEqual($0, now) } == true ? nil : now }
+                }
+            }
+            guard let main else {
+                throw WindowProblem(text: "\(name) showed no new window for the item in time, so the Deck cannot put it in the card's place.", itemIsOpen: true)
             }
             // The window that has the item is the project's window from now on.
             window = main
@@ -205,8 +223,8 @@ extension DeckModel {
         Task {
             try? await Task.sleep(for: .milliseconds(300))
             showsWindowAgain = false
-            // The owner went to a different place in that time.
-            guard self.card.map({ windowKey($0, app) }) == key, shownRealApp == app else { return }
+            // The owner went to a different place in that time, or hid the Deck.
+            guard self.card.map({ windowKey($0, app) }) == key, shownRealApp == app, overlayShows() else { return }
             guard let held = heldWindows[key], RealWindows.isThere(held.window, of: held.pid) else { return windowGone(key, appWasFront: true) }
             guard !RealWindows.isFullScreen(held.window) else {
                 // The window is there, but it cannot go in the card's place. The Deck keeps it for the next visit.

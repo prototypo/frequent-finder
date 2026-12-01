@@ -25,7 +25,9 @@ extension DeckModel {
         case .board: board(of: card) != nil
         case .terminal: openTerminals.contains(card.name)
         case .web: linkTabs[card.name] != nil
-        case .real(let name): heldWindows[windowKey(card, name)].map { RealWindows.isThere($0.window, of: $0.pid) } ?? false
+        // The watch of the window and the end of its app keep the list right. No question to the app here: this
+        // runs each time the Lightbox draws.
+        case .real(let name): heldWindows[windowKey(card, name)] != nil
         }
     }
 

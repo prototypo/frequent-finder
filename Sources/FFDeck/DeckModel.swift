@@ -48,6 +48,8 @@ final class DeckModel {
     /// True puts the Deck's overlay on the level of normal windows, in front of them: it is then the background of a
     /// real window. False puts it on its own level again, above the menu bar, with the keys. The app delegate sets it.
     @ObservationIgnored var overlay: (_ behindWindow: Bool) -> Void = { _ in }
+    /// True while the Deck's overlay is on the screen. The app delegate sets it.
+    @ObservationIgnored var overlayShows: () -> Bool = { true }
     /// The frame of the screen where the Deck's overlay is, as AppKit gives it. The app delegate sets it.
     @ObservationIgnored var screenFrame: () -> CGRect = { NSScreen.screens.first?.frame ?? .zero }
     /// The terminal of the middle card's project shows. See TerminalView.swift.

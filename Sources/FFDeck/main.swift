@@ -35,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.contentView = NSHostingView(rootView: RootView().environment(model))
 
         model.hide = { [weak self] in self?.hide() }
+        model.overlayShows = { [weak self] in self?.panel.isVisible == true }
         model.overlay = { [weak self] behindWindow in self?.setOverlay(behindWindow: behindWindow) }
         model.screenFrame = { [weak self] in self?.panel.screen?.frame ?? NSScreen.screens[0].frame }
         // A different app is the front app now: Shift-up belongs to the Deck only while the app of a window card is in front.
@@ -180,6 +181,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if model.terminals.isEmpty || quitAsked { return .terminateNow }
         quitAsked = true
         let count = model.terminals.values.map(\.count).reduce(0, +)
+        // At a window card the real app has the keys, and a second ⌘Q would quit that app. The application card
+        // shows first: the Deck's overlay goes up and takes the keys.
+        if model.showsWindow { model.enter(.card) }
         if isReady, !panel.isVisible { show() }
         model.error = "\(count == 1 ? "1 terminal is" : "\(count) terminals are") open. Press ⌘Q again to quit and end \(count == 1 ? "it" : "them")."
         return .terminateCancel

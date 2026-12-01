@@ -15,11 +15,14 @@ enum RealWindows {
         _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
     }
 
-    /// An app as the Accessibility API knows it. An app that does not answer must not stop the Deck for long.
+    /// An app that does not answer must not stop the Deck for long. A time limit on one element is for that element
+    /// only; the limit on the system-wide element is for every call of this process, also those on a window or a menu.
+    private static let timeLimit: Void = { AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 2) }()
+
+    /// An app as the Accessibility API knows it.
     private static func app(_ pid: pid_t) -> AXUIElement {
-        let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, 2)
-        return app
+        _ = timeLimit
+        return AXUIElementCreateApplication(pid)
     }
 
     private static func attribute<T>(_ element: AXUIElement, _ name: String) -> T? {
