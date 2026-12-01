@@ -19,13 +19,13 @@ extension DeckModel {
     }
 
     /// An app of a project card is there to go to: the board when the project has one, the terminal when a shell
-    /// runs, the web card when it has a tab.
+    /// runs, the web card when it has a tab, a real app when the Deck holds the project's window of it.
     func isThere(_ app: DeckApp, of card: ProjectCard) -> Bool {
         switch app {
         case .board: board(of: card) != nil
         case .terminal: openTerminals.contains(card.name)
         case .web: linkTabs[card.name] != nil
-        case .real: false
+        case .real(let name): heldWindows[windowKey(card, name)].map { RealWindows.isThere($0.window, of: $0.pid) } ?? false
         }
     }
 
@@ -98,7 +98,7 @@ struct LightboxView: View {
                                         case .board: boardTile(i)
                                         case .terminal: terminalTile(i)
                                         case .web: linksTile(i)
-                                        case .real: EmptyView()
+                                        case .real(let name): windowTile(i, name)
                                         }
                                     }
                                 }
@@ -272,6 +272,35 @@ struct LightboxView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Terminal of \(card.name)")
+            .accessibilityAddTraits(chosen ? .isSelected : [])
+        }
+    }
+
+    /// The project's window of a real app, while the Deck holds it.
+    @ViewBuilder
+    private func windowTile(_ i: Int, _ app: String) -> some View {
+        let card = model.cards[i - 1]
+        if model.isThere(.real(app), of: card) {
+            let choice = LightboxChoice(index: i, below: .app(.real(app)))
+            let chosen = model.lightbox == choice
+            Button {
+                model.leaveLightbox(to: choice)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "macwindow").accessibilityHidden(true)
+                    Text(app)
+                    Spacer(minLength: 0)
+                }
+                .font(.system(size: 11))
+                .padding(.horizontal, 10)
+                .frame(maxWidth: .infinity)
+                .frame(height: 26)
+                .background(Color(white: 0.1), in: .rect(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.white, lineWidth: chosen ? 3 : 0))
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(app) window of \(card.name)")
             .accessibilityAddTraits(chosen ? .isSelected : [])
         }
     }

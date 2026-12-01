@@ -134,8 +134,8 @@ positions: left, right and down. Each position holds one app.
                  [ down app ]
 ```
 
-The apps are `board` (the project's Kanban board), `terminal` (the project's terminal) and `web` (the web card of the
-project's links). You say which app is in which position in a note in your vault, `Applications/<Project name>.md`:
+The Deck's own apps are `board` (the project's Kanban board), `terminal` (the project's terminal) and `web` (the web
+card of the project's links). A position can also hold a real app of this Mac: see "A real app at a position". You say which app is in which position in a note in your vault, `Applications/<Project name>.md`:
 
 ```
 ---
@@ -146,7 +146,7 @@ down: terminal
 Any text. The application card shows it.
 ```
 
-- `left`, `right` and `down` each take one word: `board`, `terminal`, `web` or `none`. `none` makes a position empty.
+- `left`, `right` and `down` each take one word: `board`, `terminal`, `web` or `none`, or the name of a real app. `none` makes a position empty.
 - `Applications/Default.md` has the same format. It is for every project with no file of its own.
 - The three positions come from one file, as a set: the project's file when it names a position, else the default
   file, else the Deck's own layout, which is the one above. In the file that sets them, a position that is not named
@@ -167,6 +167,59 @@ On the application card, E opens its file in Obsidian, T changes the theme, L op
 
 The Deck reads these files from your vault only, never from the AI's vault, and it never writes them. When you give a
 project a new name in the app or with `ff`, its application file gets the new name too.
+
+### A real app at a position
+
+A position can also hold a real app: an app on this Mac that is not a part of the Deck, such as Safari or iTerm. Write
+the app's name in place of one of the Deck's words:
+
+```
+---
+left: board
+right: Safari
+right window: own
+down: terminal
+---
+```
+
+- `right: Safari` puts Safari in the right position. The name is the name of the app in `/Applications`, without
+  `.app`. Letter case does not count. The card tells you when no app with that name is on this Mac.
+- `right window: own` says that the project has its own window of that app. It is the only word for now, and it is
+  also what you get when the line is not there. `left window` and `down window` are the same for their positions.
+- Apple's Terminal has the same name as the Deck's own terminal. Write `Terminal.app` for Apple's Terminal.
+
+When you go to that position, the Deck makes one new window of the app for the project and puts it in the card's
+place. macOS does not let one app draw the window of a different app in itself. Thus the window is the app's own
+window, in front, with the keys and with the app's menus in the menu bar. The Deck is the background behind it, and
+shows the project's name and the possible moves.
+
+- Shift-up goes back to the application card. The real app does not get Shift-up while its window card shows.
+- Control-Option-Space hides the Deck and shows it again at the same window.
+- A click on the Deck's background brings the project's window to the front again.
+- The window stays open when you go away, and the same window shows when you come back. Each project has its own
+  window. The Deck never closes a window and never hides one: your windows are yours.
+- When you close the window, or quit the app, the application card shows. The next visit makes a new window.
+- Return on a row opens the item in the project's window, when a position of the project holds the app that opens
+  the item. A link in the card's text does the same. If no position holds that app, the item opens outside the Deck
+  and the Deck hides, as before.
+- A link opens in the web card only when a file sets the positions, and one of them is `web`. A project with no
+  application file and no default file opens its links in your browser, as before.
+- In the web card, a page that has the keys now gives up Shift-up: it goes back to the application card.
+
+The Deck needs the **Accessibility permission** for this. macOS asks for it the first time you go to a real app. You
+can also give it in System Settings > Privacy & Security > Accessibility. macOS ties that permission to the app's
+signature. `scripts/make-app.sh` signs the apps with your "Apple Development" certificate when this Mac has one
+(Xcode > Settings > Accounts > Manage Certificates), and the permission then stays after each new build. With no
+certificate, you must give the permission again after each build. `FF_SIGN_IDENTITY` names a different certificate.
+
+The limits for now:
+
+- Safari and iTerm are tested.
+- The app must have the menu item "New Window" directly in a menu of its menu bar, with that English name. Xcode and
+  Apple's Terminal do not work yet.
+- The Deck does not move a window that is full screen. Take it out of full screen first.
+- The Deck does not check on which desktop (Space) a window is.
+- The Deck forgets its windows when it starts again. The windows stay open, and the next visit makes a new one.
 
 ## Development
 
