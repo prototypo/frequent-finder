@@ -34,14 +34,15 @@ extension DeckModel {
         case .app(.board): showBoard()
         case .app(.terminal): showTerminal()
         case .app(.web): showWeb()
-        // A real app: its window card comes with the next step of the work.
-        case .app(.real): break
+        // A real app: its window shows in the card's place. See WindowCard.swift.
+        case .app(let app): showWindow(app)
         }
     }
 
     /// What shows gives the keys back to the Deck, and every panel of a board closes. The shells and the loaded
     /// pages stay: a move between the cards never ends them.
     func settle() {
+        if showsWindow { leaveWindow() }
         leavePage()
         if showsTerminal, let view = card.flatMap({ terminal(of: $0.name) })?.view { view.window?.makeFirstResponder(nil) }
         hideBoard()

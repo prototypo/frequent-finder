@@ -15,13 +15,17 @@ final class OverlayPanel: NSPanel {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model = DeckModel()
     private var panel: OverlayPanel!
+    /// The overlay's own level: above the menu bar, so it covers the whole screen.
+    private static let overlayLevel = NSWindow.Level(NSWindow.Level.mainMenu.rawValue + 1)
+    /// Shift-up as a hot key, while it is one. See `syncShiftUp`.
+    private var shiftUp: EventHotKeyRef?
     private var lastScroll = Date.distantPast
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // The Deck is a normal app: it is in the task switcher and in the Dock, and it is the active app while its
         // panel shows. When the panel hides, the app hides, and the app that was in front before is in front again.
         panel = OverlayPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.level = NSWindow.Level(NSWindow.Level.mainMenu.rawValue + 1)
+        panel.level = Self.overlayLevel
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.hidesOnDeactivate = false
         panel.backgroundColor = .black
@@ -31,6 +35,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.contentView = NSHostingView(rootView: RootView().environment(model))
 
         model.hide = { [weak self] in self?.hide() }
+        model.overlay = { [weak self] behindWindow in self?.setOverlay(behindWindow: behindWindow) }
+        model.screenFrame = { [weak self] in self?.panel.screen?.frame ?? NSScreen.screens[0].frame }
+        // A different app is the front app now: Shift-up belongs to the Deck only while the app of a window card is in front.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.syncShiftUp() }
+        }
         installEditMenu()
         NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel, .leftMouseDown]) { [weak self] event in
             self?.handle(event) == true ? nil : event
@@ -104,8 +114,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// The Deck hides when another window takes the keys. Not while macOS shows its Passwords window for a web
     /// page: the owner must see the page that the login goes into.
+    /// And not while a window card shows: the real app has the keys then, and the Deck is its background.
     func windowDidResignKey(_ notification: Notification) {
-        if !waitsForPasswords { hide() }
+        if !waitsForPasswords, !model.showsWindow { hide() }
     }
 
     /// The Passwords window is gone and the Deck has the keys again: they go back to the page.
@@ -141,7 +152,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func toggle() { panel.isVisible ? hide() : show() }
 
+    /// The overlay has two levels. On its own level it is above the menu bar and has the keys. For a window card it
+    /// goes down to the level of normal windows and comes in front of them: the real window then comes in front of
+    /// the overlay, the overlay covers all other windows, and the menu bar shows the menus of the real app.
+    private func setOverlay(behindWindow: Bool) {
+        panel.level = behindWindow ? .normal : Self.overlayLevel
+        panel.orderFrontRegardless()
+        if !behindWindow {
+            panel.makeKey()
+            if !NSApp.isActive { NSApp.activate() }
+        }
+        // After the model has its new place.
+        DispatchQueue.main.async { [weak self] in self?.syncShiftUp() }
+    }
+
+    /// Makes Shift-up the Deck's hot key, or gives it back. The Shift-arrows always move in the Deck, also when a real
+    /// app has the keys: from a window card, Shift-up goes back to the application card. The Deck takes the key from
+    /// other apps only while a window card shows and the app of that card is the front app. In every other case the
+    /// key belongs to the app that has it.
+    func syncShiftUp() {
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let wanted = panel.isVisible && model.shownWindow.map { $0.pid == front } == true
+        if wanted, shiftUp == nil {
+            RegisterEventHotKey(UInt32(kVK_UpArrow), UInt32(shiftKey), EventHotKeyID(signature: hotKeySignature, id: shiftUpHotKey), GetApplicationEventTarget(), 0, &shiftUp)
+        } else if !wanted, let ref = shiftUp {
+            UnregisterEventHotKey(ref)
+            shiftUp = nil
+        }
+    }
+
     func show() {
+        // The Deck comes back while a window card shows: the application card shows, with the keys.
+        if model.showsWindow { model.enter(.card) }
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.screens[0]
         panel.setFrame(screen.frame, display: true)
         panel.orderFrontRegardless()
@@ -154,6 +196,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func hide() {
         panel.orderOut(nil)
+        syncShiftUp()
         // The app hides too. That gives the front back to the last app, and macOS does not bring a hidden app to the
         // front by itself when another app quits. The task switcher and the Dock show the Deck again.
         NSApp.hide(nil)
@@ -468,6 +511,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             return true
         }
+        if model.showsWindow {
+            // A window card shows, and the Deck has the keys for a moment: the owner clicked its background. The one
+            // move from a window card is shift-up, to the application card. No other key of the Deck acts here.
+            if shift, Int(event.keyCode) == kVK_UpArrow, !event.isARepeat { model.move(below: .up) }
+            return true
+        }
         if model.below == .card {
             // The application card of a project. Left, right and shift-down go to the app in that position, and
             // shift-up goes back to the project card. Up and down choose a row of the card's text. No other key
@@ -530,17 +579,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 }
 
+/// The Deck's hot keys have one signature ("FFDK") and each its own number.
+let hotKeySignature: OSType = 0x4646_444B
+let toggleHotKey: UInt32 = 1
+let shiftUpHotKey: UInt32 = 2
+
 /// Control-Option-Space shows or hides the overlay from any app. False when the keys are taken.
+/// The same handler gets Shift-up while that is a hot key: it goes one step up in the Deck. See `syncShiftUp`.
 // ponytail: fixed keys; read them from a setting when someone needs different ones.
 @MainActor
 func installHotKey() -> Bool {
     var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-    InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-        MainActor.assumeIsolated { (NSApp.delegate as? AppDelegate)?.toggle() }
+    InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+        var key = EventHotKeyID()
+        GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &key)
+        let number = key.id
+        MainActor.assumeIsolated {
+            let delegate = NSApp.delegate as? AppDelegate
+            // Shift-up goes one step only: a press that comes after the window card is gone does nothing.
+            if number == shiftUpHotKey { if delegate?.model.showsWindow == true { delegate?.model.move(below: .up) } } else { delegate?.toggle() }
+        }
         return noErr
     }, 1, &spec, nil, nil)
     var ref: EventHotKeyRef?
-    return RegisterEventHotKey(UInt32(kVK_Space), UInt32(controlKey | optionKey), EventHotKeyID(signature: 0x4646_444B, id: 1),
+    return RegisterEventHotKey(UInt32(kVK_Space), UInt32(controlKey | optionKey), EventHotKeyID(signature: hotKeySignature, id: toggleHotKey),
                                GetApplicationEventTarget(), 0, &ref) == noErr
 }
 

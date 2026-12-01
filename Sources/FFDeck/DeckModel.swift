@@ -37,6 +37,17 @@ final class DeckModel {
     var below: Below?
     /// The application card of each project card, by the card's name in lower case. `reload` reads them.
     private(set) var layouts: [String: ApplicationLayout] = [:]
+    /// The project's window of each real app at a position, while the Deck and that app run. The key is the project's
+    /// name and the app's name, in small letters, with "/" between. Only in memory: macOS gives a window no lasting
+    /// name, so after the Deck starts again it makes a new window. See WindowCard.swift.
+    @ObservationIgnored var heldWindows: [String: (pid: pid_t, window: AXUIElement)] = [:]
+    /// The Deck is at work on a window card: it waits for an app or for a window. A second request does nothing.
+    @ObservationIgnored var startsWindow = false
+    /// True puts the Deck's overlay on the level of normal windows, in front of them: it is then the background of a
+    /// real window. False puts it on its own level again, above the menu bar, with the keys. The app delegate sets it.
+    @ObservationIgnored var overlay: (_ behindWindow: Bool) -> Void = { _ in }
+    /// The frame of the screen where the Deck's overlay is, as AppKit gives it. The app delegate sets it.
+    @ObservationIgnored var screenFrame: () -> CGRect = { NSScreen.screens.first?.frame ?? .zero }
     /// The terminal of the middle card's project shows. See TerminalView.swift.
     var showsTerminal: Bool { below == .app(.terminal) }
     /// The terminal tabs of each project card that has a terminal now, by the card's name, in the order of their numbers.
