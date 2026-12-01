@@ -12,6 +12,8 @@ import SwiftUI
 /// Why a window card cannot show. The text is for the owner.
 struct WindowProblem: Error {
     let text: String
+    /// The app has the item that the owner asked for: the item must not open a second time.
+    var itemIsOpen = false
 }
 
 extension DeckModel {
@@ -35,10 +37,17 @@ extension DeckModel {
     /// Goes to the window card of a real app: the app runs, the project has its window, and the window shows in the
     /// card's place with the keys. What cannot be done leaves the owner where they are, with the reason.
     /// The Deck waits for an app that starts, so the work goes on after this returns.
-    func showWindow(_ app: DeckApp) {
-        guard let card, card.isProject, case .real(let name) = app, !startsWindow else { return }
+    ///
+    /// With an `item` (a row of a card, or a link in its text, that this app opens), the item opens in the project's
+    /// window. The owner asked for the item: when the window card cannot show, the reason is kept and `outside`
+    /// opens the item as the Deck did before it had window cards.
+    func showWindow(_ app: DeckApp, opening item: String? = nil, else outside: @escaping () -> Void = {}) {
+        guard let card, card.isProject, case .real(let name) = app else { return outside() }
+        guard !startsWindow else { return }
         guard RealWindows.isTrusted else {
             error = "The Deck needs the Accessibility permission to show \(name). Give it in System Settings > Privacy & Security > Accessibility, then go to \(name) again."
+            // For an item the Deck does not ask macOS: only the arrow to the position asks.
+            if item != nil { return outside() }
             // The overlay covers a question of macOS, so the Deck hides before it asks.
             hide()
             RealWindows.askForPermission()
@@ -46,7 +55,7 @@ extension DeckModel {
         }
         guard let url = RealApps.url(named: name), let bundleID = Bundle(url: url)?.bundleIdentifier else {
             error = "No app with the name \(name) is on this Mac."
-            return
+            return outside()
         }
         error = nil
         startsWindow = true
@@ -54,7 +63,7 @@ extension DeckModel {
         Task {
             defer { startsWindow = false }
             do {
-                let held = try await projectWindow(of: card, app: name, at: url, bundleID: bundleID)
+                let held = try await projectWindow(of: card, app: name, at: url, bundleID: bundleID, opening: item)
                 // The owner went to a different place while the Deck waited: nothing shows.
                 guard self.card?.name == card.name, below == from else { return }
                 // The window is in the card's place before the overlay goes down, so the owner sees no jump.
@@ -65,13 +74,24 @@ extension DeckModel {
                 RealWindows.raise(held.window)
                 NSRunningApplication(processIdentifier: held.pid)?.activate()
             } catch let problem as WindowProblem {
-                if self.card?.name == card.name, below == from { error = problem.text }
+                if item == nil {
+                    if self.card?.name == card.name, below == from { error = problem.text }
+                } else if problem.itemIsOpen {
+                    // The app has the item. It comes to the front as it is, and the Deck hides: as before window cards.
+                    error = problem.text
+                    try? Launcher.open("-b", bundleID)
+                    hide()
+                } else {
+                    error = problem.text
+                    outside()
+                }
             } catch {}
         }
     }
 
     /// The project's window of a real app: the one that the Deck holds, or a new one. Starts the app when it does not run.
-    private func projectWindow(of card: ProjectCard, app name: String, at url: URL, bundleID: String) async throws -> (pid: pid_t, window: AXUIElement) {
+    /// With an item, the app opens the item in the background, and the window that has it is the project's window.
+    private func projectWindow(of card: ProjectCard, app name: String, at url: URL, bundleID: String, opening item: String?) async throws -> (pid: pid_t, window: AXUIElement) {
         func running() -> NSRunningApplication? {
             NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first { $0.isFinishedLaunching }
         }
@@ -99,18 +119,39 @@ extension DeckModel {
             }
             if window == nil {
                 let before = RealWindows.windows(of: pid)
-                guard RealWindows.pressNewWindow(of: pid) else {
+                if RealWindows.pressNewWindow(of: pid) {
+                    // The one window that was not there before is the project's window.
+                    window = await wait(5) {
+                        let new = RealWindows.windows(of: pid).filter { window in !before.contains { CFEqual($0, window) } }
+                        return new.count == 1 ? new[0] : nil
+                    }
+                } else if item == nil {
                     throw WindowProblem(text: "\(name) has no menu item “New Window”, so the Deck cannot make a window for it. Open a row of the project card that \(name) opens: that gives it a window.")
                 }
-                // The one window that was not there before is the project's window.
-                window = await wait(5) {
-                    let new = RealWindows.windows(of: pid).filter { window in !before.contains { CFEqual($0, window) } }
-                    return new.count == 1 ? new[0] : nil
-                }
+                // With an item, an app that makes no empty window gets its window from the item.
             }
         }
+        let fullScreen = "The \(name) window of \(card.name) is full screen. Take it out of full screen, then go to \(name) again."
+        if let item {
+            if let window {
+                guard !RealWindows.isFullScreen(window) else { throw WindowProblem(text: fullScreen) }
+                // An app opens an item in its main window, or makes a window for it that is then its main window.
+                RealWindows.unminimise(window)
+                RealWindows.raise(window)
+            }
+            // In the background: the Deck keeps the keys until the window is ready.
+            do { try Launcher.open("-g", "-b", bundleID, item) } catch { throw WindowProblem(text: "\(error)") }
+            // ponytail: a fixed pause for the app to take the item, so the main window is the one with the item and
+            // not the one from before. Watch for a new window or a changed title if an app is slower than this.
+            try? await Task.sleep(for: .milliseconds(500))
+            guard let main = await wait(started ? 15 : 3, for: { RealWindows.mainWindow(of: pid) }) else {
+                throw WindowProblem(text: "\(name) showed no window for the item in time.", itemIsOpen: true)
+            }
+            // The window that has the item is the project's window from now on.
+            window = main
+        }
         guard let window else { throw WindowProblem(text: "\(name) made no new window in time.") }
-        if heldWindows[key] == nil {
+        if heldWindows[key].map({ !CFEqual($0.window, window) }) ?? true {
             // The owner can close the window at any time. The check is for a watch that tells late, after the Deck
             // has a new window for the same project.
             RealWindows.watch(window, of: pid) { [weak self] in
@@ -118,9 +159,7 @@ extension DeckModel {
             }
         }
         heldWindows[key] = (pid, window)
-        guard !RealWindows.isFullScreen(window) else {
-            throw WindowProblem(text: "The \(name) window of \(card.name) is full screen. Take it out of full screen, then go to \(name) again.")
-        }
+        guard !RealWindows.isFullScreen(window) else { throw WindowProblem(text: fullScreen, itemIsOpen: item != nil) }
         RealWindows.unminimise(window)
         return (pid, window)
     }

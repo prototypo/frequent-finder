@@ -561,14 +561,19 @@ final class DeckModel {
         }
         // The application card is the owner's. On a card, a row can be from the AI's note.
         let fromClaude = below == .card ? false : groups(of: card).first { $0.lines.contains { $0.row == row } }?.fromClaude ?? false
-        // The owner's rule: an item opens in the project's position for the app that opens it, if the project has one.
-        if target(of: resource) == .webCard { return openTabs([resource]) }
-        open {
-            switch resource.kind {
-            case .repo: try Launcher.openTerminal(at: resource.location, app: Vaults.terminal(config: nil))
-            case .note: try Launcher.open(Vaults.obsidianURL(vault: vault(fromClaude), file: resource.location))
-            default: try Launcher.open(resource.location)
+        // What `open` gets: the path of a repository or a file, the address of a note in Obsidian, the address of a link.
+        let item = resource.kind == .note ? Vaults.obsidianURL(vault: vault(fromClaude), file: resource.location) : resource.location
+        // Outside the Deck, as before the Deck had positions: the item opens and the Deck hides.
+        let outside = { [self] in
+            open {
+                if resource.kind == .repo { try Launcher.openTerminal(at: item, app: Vaults.terminal(config: nil)) } else { try Launcher.open(item) }
             }
+        }
+        // The owner's rule: an item opens in the project's position for the app that opens it, if the project has one.
+        switch target(of: resource) {
+        case .webCard: openTabs([resource])
+        case .window(let app): showWindow(app, opening: item, else: outside)
+        case .outside: outside()
         }
     }
 
@@ -638,8 +643,12 @@ final class DeckModel {
             return
         }
         let link = Resource(label: url.absoluteString, target: url.absoluteString)
-        if target(of: link) == .webCard { return openTabs([link]) }
-        open { try Launcher.open(url.absoluteString) }
+        let outside = { [self] in open { try Launcher.open(url.absoluteString) } }
+        switch target(of: link) {
+        case .webCard: openTabs([link])
+        case .window(let app): showWindow(app, opening: url.absoluteString, else: outside)
+        case .outside: outside()
+        }
     }
 
     /// The overlay hides only when the thing did open; else the reason shows.
