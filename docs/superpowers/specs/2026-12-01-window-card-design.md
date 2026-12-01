@@ -13,7 +13,7 @@ now a position can hold only the board, the terminal card or the web card. This 
 **real app**: an app on the Mac that is not a part of the Deck.
 
 macOS does not let one app draw the window of a different app inside itself. So the Deck does the next best thing:
-it puts the real app's window in the card's place, and it is the background behind that window. Four tests on the
+it puts the real app's window in the card's place, and it is the background behind that window. Five tests on the
 branch `prototype/window-card` showed that each part of this works. See "What the tests showed".
 
 ## The stages
@@ -199,7 +199,10 @@ close it, hide it or move it.
 - The owner brings a different app to the front: its window is in front of the Deck. The Deck does nothing. The
   Deck does not take Shift-up now. When the app of the card is the front app again and the project's window is its
   main window, the order is again: the project's window, the Deck, all other windows.
-- The owner clicks the Deck's background: the project's window comes to the front again and gets the keys.
+- The owner clicks the Deck's background: the project's window comes to the front again and gets the keys. A
+  click brings the Deck's overlay in front of the window. The test showed the answer that works: the Deck becomes
+  the active app, then it shows the window card as it does from the application card. A raise of the window alone
+  brings the window to the front, but it leaves the keys with the Deck.
 - The Deck becomes the active app in a different way (Command-Tab to the Deck, a click on its Dock icon, or the
   owner opens the app again): the same as a click on the background. The Deck's overlay must never cover the
   project's window while the window card shows.
@@ -257,16 +260,23 @@ The Deck decides in this order:
 The Deck needs the Accessibility permission to move the window of a different app and to press its menu item. It
 asks only when the owner first goes to a window card.
 
-**A limit that the owner must know.** `scripts/make-app.sh` signs the app with no identity (`codesign --sign -`),
-and this Mac has no signing identity. macOS ties the permission to the exact build of such an app. So after each
-`scripts/make-app.sh --install`, the owner must give the permission again: take the Deck out of the list in System
-Settings > Privacy & Security > Accessibility, then put it in again. This is known from how macOS works; it is not
-tested here. A fixed signing identity takes this away. That is separate work, and it is not in stage 1. The README
-says what the owner does. (The builder's call.)
+**The signature.** `scripts/make-app.sh` signs the app with no identity (`codesign --sign -`), and this Mac has no
+signing identity today. macOS ties the permission to the exact build of such an app. So the owner would give the
+permission again after each `scripts/make-app.sh --install`: take the Deck out of the list in System Settings >
+Privacy & Security > Accessibility, then put it in again. This is known from how macOS works; it is not tested
+here.
+
+The owner has an Apple Developer account, and Xcode is on this Mac. So the first task of stage 1 is the signature:
+
+- The owner makes an "Apple Development" certificate in Xcode: Xcode > Settings > Accounts > Manage Certificates.
+  Only the owner can do this, because it needs the owner's Apple login.
+- `scripts/make-app.sh` signs the two apps with that identity when the Mac has one, and with no identity when it
+  has none. A Mac with no certificate still builds the app.
+- The plan checks that the permission stays after a new build with the certificate.
 
 ## What the tests showed
 
-Four throwaway scripts are on the local branch `prototype/window-card`, in `scripts/`. Each commit message has the
+Five throwaway scripts are on the local branch `prototype/window-card`, in `scripts/`. Each commit message has the
 result. On this Mac, on 2026-12-01:
 
 | Script | Result |
@@ -275,22 +285,18 @@ result. On this Mac, on 2026-12-01:
 | `prototype-window-identity.swift` | The menu item "New Window", pressed through the Accessibility API, makes one new window in Safari and in iTerm in 0.4 s. A link that is opened in the background goes into that new window, because it is the app's main window. The window is found again after its title changes. A TextEdit window says which file it shows. |
 | `prototype-window-backdrop.swift` | A panel on the level of normal windows comes to the front; then the real window is raised and its app becomes the front app. The order is: the real window, the panel, all other windows. The owner's other Safari window stays behind the panel. |
 | `prototype-shift-up-hotkey.swift` | `RegisterEventHotKey` takes Shift-up with no new permission, and it gets the key while a different app is the front app. |
+| `prototype-window-fullscreen.swift` | A panel as large as the screen, made as the Deck makes its overlay, on the laptop screen and on a second screen. It goes from the overlay's level down to the level of normal windows and up again. On the lower level the real window is directly in front of it, in the exact place, and the menu bar is above it. Shift-up goes back. An `AXObserver` tells the panel in 0.1 s that the window closed. A click on the panel: see "While a window card shows". |
 
 ## Not proved: check these first
 
-The tests used a small panel and a script. These things are not proved, and the plan checks them before it builds
-on them. **Open question for the owner:** items 1, 2, 3 and 5 need a panel as large as the screen, and the
-constraints permit only a small panel. The owner decides how these are checked; see the hand-over message.
+These things are not proved, and the plan checks them before it builds on them:
 
-1. A panel as large as the screen, on the level of normal windows, behind a real window. Where the menu bar and the
-   Dock are then.
-2. The Deck's own panel changes its level and goes back. Today it is above the menu bar, it joins all desktops, and
-   it does not make its app active.
-3. A click on the Deck's background while a real window is in front.
-4. The Deck notices that the project's window is gone.
-5. Two screens.
-6. The permission after a new build of the app.
-7. A Mac that is not in English: the menu item has a different name there. Stage 1 says so in the README.
+1. The Accessibility permission of the Deck's app stays after a new build, when the app has the certificate.
+2. The Deck's own process does what the test process did. The test was a small process with no Dock icon. The Deck
+   is a normal app with a Dock icon.
+3. The Dock and the menu bar, by eye, while a window card shows. The window list says that the menu bar is above
+   the panel. No person looked.
+4. A Mac that is not in English: the menu item has a different name there. Stage 1 says so in the README.
 
 ## Approaches
 
@@ -322,9 +328,11 @@ Deck has one today, and it is tested. An event tap sees all keys of all apps, wh
   use scratch vaults with names that no real vault has, through `FF_HUMAN_VAULT` and `FF_CLAUDE_VAULT`.
 - A trial run of the Deck never shows its overlay on the owner's screen, and never presses a key or a button that
   opens a thing outside the Deck.
-- What needs the real screen and real apps is checked in one of two ways. (a) A small throwaway script that shows a
-  small panel for some seconds, makes its own windows and closes only those, after the owner says yes to that
-  script. (b) The owner, by hand, from a list in the plan, with the built app.
+- What needs the real screen and real apps is checked in one of two ways. (a) A throwaway script that shows a plain
+  panel for some seconds. The panel can be as large as the screen. It is not the Deck, and it shows no data of the
+  owner's. The script makes its own windows and closes only those, it stops by itself, and the owner says yes
+  before each run. (The owner's decision of 2026-12-01.) (b) The owner, by hand, from a list in the plan, with the
+  built app.
 - The logic that needs no screen gets unit tests in `FFCore`: the reading of the file, the choice of where a row
   opens, and the moves.
 
@@ -342,5 +350,4 @@ Deck has one today, and it is tested. An event tap sees all keys of all apps, wh
 
 - Stage 2: shared windows, the word `shared`, and `<position> opens:`.
 - Stage 3: the windows of other projects.
-- A fixed signing identity for the app, so that the permission stays after a new build.
 - The window's number in a file, so that the Deck finds a project's window again after the Deck starts again.
