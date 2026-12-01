@@ -113,9 +113,15 @@ extension DeckModel {
 
     /// Shows the middle card's Kanban board in place of the cards, when it has one.
     func showBoard() {
-        guard board != nil else { return }
+        guard board != nil else {
+            // A project with no board: its application card, with the "new board" panel. When the panel closes
+            // with no board made, the owner is on the application card.
+            guard card?.isProject == true else { return }
+            below = .card
+            return startBoard()
+        }
         bigBoard = false
-        showsBoard = true
+        below = .app(.board)
         chooseFirstTask()
     }
 
@@ -126,15 +132,21 @@ extension DeckModel {
         hideBoard()
         boardUnderBig = from
         error = nil
+        // The Big Board belongs to no project and has no position: what is below the middle card stays as it is.
         bigBoard = true
-        showsBoard = true
         chooseFirstTask()
     }
 
     /// Shift-up, Esc, or B on the Big Board: goes one step back. The Big Board goes back to the project's board
     /// when it came from one. Every other board goes back to its card.
     func closeBoard() {
-        guard bigBoard, let task = boardUnderBig, board != nil else { return hideBoard() }
+        guard bigBoard else {
+            // A project's board: back to the project's application card.
+            hideBoard()
+            below = .card
+            return
+        }
+        guard let task = boardUnderBig, board != nil else { return hideBoard() }
         hideBoard()
         taskSelection = task.isEmpty ? nil : task
         showBoard()
@@ -200,9 +212,8 @@ extension DeckModel {
         showBoard()
     }
 
+    /// Closes the Big Board and every panel of a board. It does not change what shows below the middle card.
     func hideBoard() {
-        hideTerminal()
-        showsBoard = false
         bigBoard = false
         boardUnderBig = nil
         newTaskTitle = nil
@@ -223,7 +234,10 @@ extension DeckModel {
             return
         }
         deletingBoard = false
-        if apply({ store, ff in try store.trashBoard(project: board.project, force: true, ff: ff) }) { hideBoard() }
+        if apply({ store, ff in try store.trashBoard(project: board.project, force: true, ff: ff) }) {
+            hideBoard()
+            below = .card
+        }
     }
 
     /// Deletes the chosen task in two steps: the first call asks, the second call deletes. The task goes to the trash.

@@ -111,13 +111,17 @@ extension DeckModel {
         return tabs[min(max(terminalTab[name] ?? 0, 0), tabs.count - 1)]
     }
 
-    /// Shift-down on a project's Kanban board: shows the project's terminal, one level below the board.
+    /// Shows the middle project's terminal. A project needs no board for it.
     /// The first time it starts a shell in the project's folder, the `path` of the project's note.
     func showTerminal() {
-        guard let card, card.isProject, showsBoard, !bigBoard else { return }
-        if terminals[card.name] == nil, !addTerminalTab() { return }
+        guard let card, card.isProject else { return }
+        if terminals[card.name] == nil, !addTerminalTab() {
+            // No shell can start: the owner is on the application card, and the reason shows.
+            below = .card
+            return
+        }
         error = nil
-        showsTerminal = true
+        below = .app(.terminal)
         terminal(of: card.name)?.focus()
     }
 
@@ -176,10 +180,10 @@ extension DeckModel {
         endTerminal(session, of: card.name)
     }
 
-    /// Shift-up in the terminal: back to the board. The shells stay, with all that is in them.
+    /// Shift-up in the terminal: back to the application card. The shells stay, with all that is in them.
     func hideTerminal() {
         guard showsTerminal else { return }
-        showsTerminal = false
+        below = .card
         // The Deck's own keys work again.
         if let view = card.flatMap({ terminal(of: $0.name) })?.view { view.window?.makeFirstResponder(nil) }
     }
@@ -189,7 +193,7 @@ extension DeckModel {
         if showsTerminal, let card { terminal(of: card.name)?.focus() }
     }
 
-    /// The shell of a tab ended. The tab goes. With no tab left the terminal goes; shift-down on the board starts a new one.
+    /// The shell of a tab ended. The tab goes. With no tab left the terminal goes; the owner starts a new one from the application card.
     private func endTerminal(_ session: TerminalSession, of name: String) {
         guard var tabs = terminals[name], let place = tabs.firstIndex(where: { $0 === session }) else { return }
         let shown = terminalTab[name] ?? 0

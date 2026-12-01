@@ -65,10 +65,7 @@ extension DeckModel {
         go(to: choice.index)
         if choice.board { showBoard() }
         if choice.terminal { showTerminal() }
-        if choice.links, let card, linkTabs[card.name] != nil {
-            showsLinks = true
-            loadWebPage()
-        }
+        if choice.links, let card, linkTabs[card.name] != nil { showWeb() }
     }
 }
 

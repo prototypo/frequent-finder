@@ -267,7 +267,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if event.type == .scrollWheel {
             // Up and down scrolls the middle card's list; sideways moves between cards.
             // On the board a sideways scroll does nothing: the columns scroll up and down only. The same in a web page.
-            guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY), !model.showsBoard, !model.pageHasKeys else { return false }
+            // The same on the application card: its left and right are its apps, not the next project.
+            guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY), !model.showsBoard, model.below != .card, !model.pageHasKeys else { return false }
             let delta = event.scrollingDeltaX
             // One card per swipe: skip the glide after the fingers lift, and wait between steps.
             if event.momentumPhase.isEmpty, abs(delta) > (event.hasPreciseScrollingDeltas ? 8 : 0.5), Date().timeIntervalSince(lastScroll) > 0.45 {
@@ -315,9 +316,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return true
         }
         if model.showsTerminal {
-            // The terminal takes every key, Esc too. Only shift-up comes out: it goes back to the board.
+            // The terminal takes every key, Esc too. Only shift-up comes out: it goes back to the application card.
+            // A held key goes one step only.
             if modifiers.isEmpty, event.modifierFlags.contains(.shift), event.keyCode == kVK_UpArrow {
-                model.hideTerminal()
+                if !event.isARepeat { model.hideTerminal() }
                 return true
             }
             // The keys with Command are the Deck's: no program in a terminal gets those.
@@ -376,7 +378,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             switch Int(event.keyCode) {
             case kVK_Return, kVK_ANSI_KeypadEnter: model.usePage()
             case kVK_Escape: model.hideLinks()
-            case kVK_UpArrow where shift: model.hideLinks()
+            case kVK_UpArrow where shift: if !event.isARepeat { model.hideLinks() }
             case kVK_ANSI_L: model.openLightbox()
             case let key where Self.digits.contains(key): model.chooseWebTab(Self.digits.firstIndex(of: key) ?? 0)
             default: return false
@@ -419,13 +421,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return true
         }
         if model.showsBoard {
-            // On the board the arrows choose a task, and with shift they move it. Shift-up goes back to the card.
+            // On the board the arrows choose a task, and with shift they move it. Shift-up goes back to the
+            // application card. Shift-down does nothing: an app connects only to the application card.
             switch Int(event.keyCode) {
             case kVK_LeftArrow: shift ? model.moveTask(-1) : model.chooseTask(dx: -1, dy: 0)
             case kVK_RightArrow: shift ? model.moveTask(1) : model.chooseTask(dx: 1, dy: 0)
-            // Shift-down goes one more level down: the project's terminal.
-            case kVK_DownArrow: shift ? model.showTerminal() : model.chooseTask(dx: 0, dy: 1)
-            case kVK_UpArrow: shift ? model.closeBoard() : model.chooseTask(dx: 0, dy: -1)
+            case kVK_DownArrow: if !shift { model.chooseTask(dx: 0, dy: 1) }
+            case kVK_UpArrow: if !shift { model.chooseTask(dx: 0, dy: -1) } else if !event.isARepeat { model.closeBoard() }
             case kVK_ANSI_D: model.finishTask()
             case kVK_ANSI_N: model.startTask()
             // B shows the Big Board, and on the Big Board it goes back.
@@ -442,13 +444,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             return true
         }
+        if model.below == .card {
+            // The application card of a project. Left, right and shift-down go to the app in that position, and
+            // shift-up goes back to the project card. Up and down choose a row of the card's text. No other key
+            // of a project card acts here. A held key goes one step only, so it never runs on into an app.
+            switch Int(event.keyCode) {
+            case kVK_LeftArrow: if !event.isARepeat { model.move(below: .left) }
+            case kVK_RightArrow: if !event.isARepeat { model.move(below: .right) }
+            case kVK_DownArrow: if !shift { model.move(1) } else if !event.isARepeat { model.move(below: .down) }
+            case kVK_UpArrow: if !shift { model.move(-1) } else if !event.isARepeat { model.move(below: .up) }
+            case kVK_Return, kVK_ANSI_KeypadEnter: model.activate()
+            case kVK_Escape: hide()
+            case kVK_ANSI_E: model.editApplications()
+            case kVK_ANSI_T: model.nextTheme()
+            case kVK_ANSI_L: model.openLightbox()
+            default: break
+            }
+            return true
+        }
         switch Int(event.keyCode) {
         case kVK_LeftArrow: model.step(-1)
         case kVK_RightArrow: model.step(1)
         // Shift-down goes one level down: from the top level to the project cards, and from a project card to its
-        // Kanban board (or it offers to make one). Shift-up goes back up.
+        // application card. Shift-up goes back up.
         case kVK_DownArrow:
-            if !shift { model.move(1) } else if !model.onProjects { model.switchLevel() } else if model.board != nil { model.showBoard() } else { model.startBoard() }
+            if !shift { model.move(1) } else if !model.onProjects { model.switchLevel() } else if !event.isARepeat { model.move(below: .down) }
         case kVK_UpArrow: shift ? (model.onProjects ? model.switchLevel() : ()) : model.move(-1)
         case kVK_Return, kVK_ANSI_KeypadEnter: model.activate()
         case kVK_Escape: hide()

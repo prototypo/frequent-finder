@@ -447,10 +447,11 @@ git commit -m "Show the application card and its apps in the Lightbox, and say i
 
 How to run the Deck with no overlay on the owner's screen and no write to the owner's vault. Use it for every run of the Deck in this plan.
 
-1. **Scratch files.** Make a temp folder with `FF Human/Projects/Alpha.md` (a `path:` to a temp folder that is there, one `https://example.com/` link), `FF Human/Applications/Default.md`, `FF Claude/`, and a real folder `FF Claude/Themes`. Set `FF_HUMAN_VAULT`, `FF_CLAUDE_VAULT`, `FF_DECK_CONFIG`, `FF_CONFIG`, `PMT_CONFIG` and `FF_DEVICE` to paths inside the temp folder.
+1. **Scratch files.** The two scratch vaults have names that no real vault has, such as `Scratch Human` and `Scratch Claude`: an `obsidian://` address has only the vault's name in it, and Obsidian finds the owner's real vault by that name. Make a temp folder with `Scratch Human/Projects/Alpha.md` (a `path:` to a temp folder that is there, one `https://example.com/` link), `Scratch Human/Applications/Default.md`, `Scratch Claude/`, and a real folder `Scratch Claude/Themes`. Set `FF_HUMAN_VAULT`, `FF_CLAUDE_VAULT`, `FF_DECK_CONFIG`, `FF_CONFIG`, `PMT_CONFIG` and `FF_DEVICE` to paths inside the temp folder.
 2. **Temporary code.** Copy `Sources/FFDeck/main.swift` away first. In `applicationDidFinishLaunching`, just before `show()`: when `$FF_SNAP` is set, `panel.setFrame(NSScreen.screens[0].frame, display: false)`, `model.reload()`, wait 3 s, then do the steps (model calls, or made-up key events through `NSApp.sendEvent`), write the log lines, and for a picture `contentView.layoutSubtreeIfNeeded()`, `bitmapImageRepForCachingDisplay`, `cacheDisplay`, write the PNG. Then `NSApp.terminate(nil)` and `return`, so `show()` never runs. Helper functions in that block need `@MainActor`.
 3. **The three guards.** Start the binary only when all three hold:
    - `swift build > log 2>&1; B=$?` and `$B` is 0. Never judge a build through a pipe to `grep`.
    - `strings .build/debug/FrequentFinderDeck | grep -q FF_SNAP`: the test code is in the binary, not only in the source.
    - A time limit: `FF_SNAP=1 perl -e 'alarm 60; exec @ARGV' .build/debug/FrequentFinderDeck`.
-4. **After.** Copy `main.swift` back. `grep -c FF_SNAP Sources/FFDeck/main.swift` must print 0 before any commit.
+4. **Nothing outside the Deck.** A trial run never sends a key or a click that opens a thing outside the Deck: Return on a row, key E, the gear button, a link in a card's text. Each of them runs `open` on the owner's Mac. Check those paths by reading the code.
+5. **After.** Copy `main.swift` back. `grep -c FF_SNAP Sources/FFDeck/main.swift` must print 0 before any commit.
