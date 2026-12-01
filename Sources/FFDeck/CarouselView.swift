@@ -37,11 +37,11 @@ struct RootView: View {
                             .shadow(color: .black.opacity(0.5), radius: 40, x: 16, y: 30)
                             .saturation(slot == 0 ? 1 : 0.86)
                             .brightness(slot == 0 ? 0 : -0.18)
-                            .opacity(model.showsBoard || model.showsLinks || level != 0 ? 0 : slot == 0 ? 1 : abs(slot) == 1 ? 0.7 : 0)
+                            .opacity(model.coversCards || level != 0 ? 0 : slot == 0 ? 1 : abs(slot) == 1 ? 0.7 : 0)
                             .scaleEffect(slot == 0 ? 1 : 0.8)
                             .rotation3DEffect(.degrees(Double(-4 * slot)), axis: (0, 1, 0))
-                            // The cards go up and out when the board comes up from below.
-                            .offset(x: CGFloat(slot) * width * 0.42, y: level != 0 ? CGFloat(level) * height * 0.6 : model.showsBoard || model.showsLinks ? -height * 0.5 : 0)
+                            // The cards go up and out when the application card comes up from below.
+                            .offset(x: CGFloat(slot) * width * 0.42, y: level != 0 ? CGFloat(level) * height * 0.6 : model.coversCards ? -height * 0.5 : 0)
                             .zIndex(slot == 0 ? 1 : 0)
                             .allowsHitTesting(level == 0)
                             .onTapGesture { model.tap(i) }
@@ -53,48 +53,65 @@ struct RootView: View {
                 .gesture(DragGesture(minimumDistance: 40).onEnded { drag in
                     if abs(drag.translation.width) > 52 { model.step(drag.translation.width < 0 ? 1 : -1) }
                 })
-                // The cards are out of sight while the board or the link card shows; they must not take the mouse.
-                .allowsHitTesting(!model.showsBoard && !model.showsLinks)
+                // The cards are out of sight while a thing below them shows, or the Big Board; they must not take the mouse.
+                .allowsHitTesting(!model.coversCards)
                 if model.showsLinks, let name = model.card?.name, let tabs = model.linkTabs[name] {
-                    // The web card that the owner made from this project's links comes up in place of the cards.
+                    // The web card of this project's links comes in from its side, in place of the application card.
                     LinkCard(name: name, tabs: tabs)
                         .frame(width: width * 0.86, height: height * 0.8)
                         .clipShape(.rect(cornerRadius: 16))
                         .shadow(color: .black.opacity(0.5), radius: 40, x: 16, y: 30)
                         .zIndex(3)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .transition(.move(edge: edge(of: .web)).combined(with: .opacity))
                 }
-                if let board = model.board {
-                    // A tab below the middle card: the card's Kanban board is "under" it.
-                    let columns = model.columns(of: board)
-                    BoardTab(columns: columns)
-                        .frame(width: width * 0.5)
-                        .offset(y: height * 0.37 + BoardTab.height / 2)
-                        .opacity(model.showsBoard || model.showsLinks ? 0 : 1)
-                        .allowsHitTesting(!model.showsBoard && !model.showsLinks)
-                        .id(model.index)
-                        .transition(.opacity)
-                    // The board itself waits below the screen and comes up in place of the cards.
-                    BoardCard(name: model.card?.name ?? "", columns: columns, art: art(for: model.card))
+                if let card = model.card, card.isProject {
+                    let screen = CGSize(width: width, height: height)
+                    // A tab below the middle card: the project's application card is "under" it. With a board, the
+                    // tab shows the board's numbers.
+                    Group {
+                        if let board = model.board { BoardTab(columns: model.columns(of: board)) } else { NewBoardTab() }
+                    }
+                    .frame(width: width * 0.5)
+                    .offset(y: height * 0.37 + BoardTab.height / 2)
+                    .opacity(model.coversCards ? 0 : 1)
+                    .allowsHitTesting(!model.coversCards)
+                    .id(model.index)
+                    .transition(.opacity)
+                    // The application card waits below the screen and comes up in place of the cards. An app
+                    // that shows pushes it out, away from the app's own side.
+                    ApplicationCard(card: card)
                         .frame(width: width * 0.86, height: height * 0.8)
                         .clipShape(.rect(cornerRadius: 16))
                         .shadow(color: .black.opacity(0.5), radius: 40, x: 16, y: 30)
-                        // The board goes up and out when the terminal comes up from below.
-                        .offset(y: model.showsTerminal ? -height : model.showsBoard && !model.bigBoard ? 0 : height)
-                        .opacity(model.showsBoard && !model.bigBoard && !model.showsTerminal ? 1 : 0)
+                        .offset(applicationOffset(screen))
+                        .opacity(model.below == .card ? 1 : 0)
+                        .allowsHitTesting(model.below == .card)
                         .zIndex(3)
-                        .id("board \(model.index)")
-                    // The project's terminal is one level below its board. It is here only when it was opened.
-                    if let name = model.card?.name, let tabs = model.terminals[name], let shown = model.terminal(of: name) {
-                        TerminalCard(name: name, tabs: tabs, shown: shown)
+                        .id("applications \(model.index)")
+                    // Each app waits off the screen on the side of its position, and comes in from there.
+                    if let board = model.board {
+                        let shows = model.below == .app(.board) && !model.bigBoard
+                        BoardCard(name: card.name, columns: model.columns(of: board), art: art(for: card))
                             .frame(width: width * 0.86, height: height * 0.8)
                             .clipShape(.rect(cornerRadius: 16))
                             .shadow(color: .black.opacity(0.5), radius: 40, x: 16, y: 30)
-                            .offset(y: model.showsTerminal ? 0 : height)
+                            .offset(shows ? .zero : side(of: .board, screen))
+                            .opacity(shows ? 1 : 0)
+                            .allowsHitTesting(shows)
+                            .zIndex(3)
+                            .id("board \(model.index)")
+                    }
+                    // The project's terminal is here only when it was opened. It needs no board.
+                    if let tabs = model.terminals[card.name], let shown = model.terminal(of: card.name) {
+                        TerminalCard(name: card.name, tabs: tabs, shown: shown)
+                            .frame(width: width * 0.86, height: height * 0.8)
+                            .clipShape(.rect(cornerRadius: 16))
+                            .shadow(color: .black.opacity(0.5), radius: 40, x: 16, y: 30)
+                            .offset(model.showsTerminal ? .zero : side(of: .terminal, screen))
                             .opacity(model.showsTerminal ? 1 : 0)
                             .allowsHitTesting(model.showsTerminal)
                             .zIndex(3)
-                            .id("terminal \(name)")
+                            .id("terminal \(card.name)")
                     }
                 } else if !model.onProjects {
                     // The top level: a tab says that the project cards are one level down.
@@ -103,13 +120,6 @@ struct RootView: View {
                             .frame(width: width * 0.5)
                             .offset(y: height * 0.37 + BoardTab.height / 2)
                     }
-                } else if model.card?.isProject == true {
-                    // A project with no board: a dim tab says that shift-down makes one, or that U brings a deleted one back.
-                    NewBoardTab()
-                        .frame(width: width * 0.5)
-                        .offset(y: height * 0.37 + BoardTab.height / 2)
-                        .id(model.index)
-                        .transition(.opacity)
                 }
                 if model.bigBoard {
                     // The Big Board comes up from below like a project's board. It has no card of its own.
@@ -167,10 +177,8 @@ struct RootView: View {
                 }
             }
             .animation(glide, value: model.index)
-            .animation(glide, value: model.showsBoard)
+            .animation(glide, value: model.below)
             .animation(glide, value: model.bigBoard)
-            .animation(glide, value: model.showsTerminal)
-            .animation(glide, value: model.showsLinks)
             .animation(glide, value: model.lightbox != nil)
         }
         .ignoresSafeArea()
@@ -179,6 +187,37 @@ struct RootView: View {
             model.openLink(url)
             return .handled
         })
+    }
+
+    /// Where an app waits off the screen: on the side of its position round the application card. An app with no
+    /// position waits below.
+    private func side(of app: DeckApp, _ screen: CGSize) -> CGSize {
+        switch model.layout(of: model.card).position(of: app) {
+        case .left: CGSize(width: -screen.width, height: 0)
+        case .right: CGSize(width: screen.width, height: 0)
+        case .down, nil: CGSize(width: 0, height: screen.height)
+        }
+    }
+
+    /// The edge that the same app comes in from, for a view that is made when it shows.
+    private func edge(of app: DeckApp) -> Edge {
+        switch model.layout(of: model.card).position(of: app) {
+        case .left: .leading
+        case .right: .trailing
+        case .down, nil: .bottom
+        }
+    }
+
+    /// Where the application card is: in the middle when it shows, below the screen when the cards show, and
+    /// pushed out by an app that shows, away from that app's side.
+    private func applicationOffset(_ screen: CGSize) -> CGSize {
+        switch model.below {
+        case nil: return CGSize(width: 0, height: screen.height)
+        case .card: return .zero
+        case .app(let app):
+            let from = side(of: app, screen)
+            return CGSize(width: -from.width, height: -from.height)
+        }
     }
 
     /// How many places card `i` is from the middle of its level, the short way round that level's ring.
@@ -297,6 +336,8 @@ struct DetailView: View {
     /// A prompt or a script makes the card: the keys line names key R.
     let canRun: Bool
     let isHero: Bool
+    /// False on the application card: it has its own keys, and its own line for them.
+    var showsKeys = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -324,6 +365,7 @@ struct DetailView: View {
                     model.anchor = nil
                 }
             }
+            if showsKeys {
             HStack(spacing: 16) {
                 if allFromClaude, !fromScript { fromClaude }
                 Spacer()
@@ -332,6 +374,7 @@ struct DetailView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                     .opacity(isHero ? 0.6 : 0)
+            }
             }
         }
         .font(.system(size: 19))

@@ -250,7 +250,7 @@ struct TerminalCard: View {
                 Text((shown.folder as NSString).abbreviatingWithTildeInPath).font(.system(size: 14)).opacity(0.6).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
                 // Every other key goes to the terminal, Esc too: programs in a terminal use it.
-                Text("⌘T new tab     ⌘1–9 tab     ⌘W close tab     ⇧↑ board     ⌃⌥Space hide")
+                Text("⌘T new tab     ⌘1–9 tab     ⌘W close tab     ⇧↑ applications     ⌃⌥Space hide")
                     .font(.system(size: 14))
                     .opacity(0.6)
                     .lineLimit(1)

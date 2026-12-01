@@ -300,7 +300,7 @@ struct WebCardBody: View {
             return ["The keys go to the page.", "⌘esc the Deck's keys", "⌘\\ fill password", "⌘[ ⌘] back, forward", "⌘R load again", tab.isEmpty ? "" : "⌘" + tab,
                     isLinks ? "⌘W close tab" : ""].filter { !$0.isEmpty }.joined(separator: "     ")
         }
-        return (isLinks ? ["⏎ or a click: type in the page", tab, "⌘W close tab", "⇧⌘W close all", "esc project card"]
+        return (isLinks ? ["⏎ or a click: type in the page", tab, "⌘W close tab", "⇧⌘W close all", "esc applications"]
             : ["⏎ or a click: type in the page", tab, "← → card", "E edit", "L lightbox", "esc hide"]).filter { !$0.isEmpty }.joined(separator: "     ")
     }
 
