@@ -1,7 +1,7 @@
 # The window card, stage 1 — Design
 
 Date: 2026-12-01
-Status: draft, not approved
+Status: approved by the owner on 2026-12-01
 
 ## Why
 
