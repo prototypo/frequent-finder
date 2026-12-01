@@ -67,6 +67,29 @@ public enum BelowMove: Sendable {
     case up, left, right, down
 }
 
+extension BelowMove {
+    /// True when a web page that has the keys gives this Shift-arrow to the Deck, because it is a move from that
+    /// place. Shift-up from a project's web card goes to the application card. Shift-down from a web card of the
+    /// top level goes to the project cards. A Shift-arrow that is no move stays with the page.
+    public func leavesPage(below: Below?, onProjects: Bool) -> Bool {
+        switch self {
+        case .up: below == .app(.web)
+        case .down: below == nil && !onProjects
+        case .left, .right: false
+        }
+    }
+}
+
+/// Where an item of a project opens: a row of its card, or a link in the card's text.
+public enum RowTarget: Equatable, Sendable {
+    /// In the project's window of this real app, at the app's position.
+    case window(DeckApp)
+    /// As a tab of the project's web card.
+    case webCard
+    /// The Deck hides and macOS opens it, as before there were positions.
+    case outside
+}
+
 /// Drops the repeats of a held key after that key moved the owner to a new place below a project card.
 /// Without it, a held Shift-arrow runs on into the app that it shows: on the board it then moves a task.
 public struct RepeatGate: Sendable {
@@ -157,6 +180,21 @@ public struct ApplicationLayout: Equatable, Sendable {
     /// An app with no position can still show: key W, a task link and the search open one.
     public var ordered: [DeckApp] {
         AppPosition.allCases.compactMap { apps[$0] } + DeckApp.own.filter { position(of: $0) == nil }
+    }
+
+    /// Where an item opens. The owner's rule: in the project's position for the app that opens it, if and only if
+    /// the project has such a position.
+    /// - `openerID`: the bundle ID of the app that opens the item. Nil when no app does.
+    /// - `bundleID`: the bundle ID of a real app, from its name in the file.
+    /// A real app at a position comes first. Then the web card, for a web link, but only when a file sets the
+    /// positions: with the Deck's own layout, a link opens in the outside browser, as it did before.
+    public func target(openerID: String?, isWebLink: Bool, bundleID: (String) -> String?) -> RowTarget {
+        if let openerID {
+            for app in AppPosition.allCases.compactMap({ apps[$0] }) {
+                if case .real(let name) = app, bundleID(name)?.lowercased() == openerID.lowercased() { return .window(app) }
+            }
+        }
+        return isWebLink && setBy != nil && position(of: .web) != nil ? .webCard : .outside
     }
 
     /// The place after a Shift-arrow. Nil is the project card. The same place when the key does nothing.

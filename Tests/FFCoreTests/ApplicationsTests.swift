@@ -151,3 +151,26 @@ private func write(_ text: String, _ url: URL) throws {
     drops.append(gate.drops(isRepeat: true))
     #expect(drops == [false, false, true, true, false, false])
 }
+
+@Test func whereARowOpens() {
+    let ids = ["safari": "com.apple.Safari", "iterm": "com.googlecode.iterm2"]
+    let id: (String) -> String? = { ids[$0.lowercased()] }
+    let both = ApplicationLayout(apps: [.left: .web, .right: .real("Safari")], setBy: "Applications/Alpha")
+    // A real app at a position comes before the web card.
+    #expect(both.target(openerID: "com.apple.safari", isWebLink: true, bundleID: id) == .window(.real("Safari")))
+    #expect(both.target(openerID: "org.mozilla.firefox", isWebLink: true, bundleID: id) == .webCard)
+    #expect(both.target(openerID: "com.apple.TextEdit", isWebLink: false, bundleID: id) == .outside)
+    #expect(both.target(openerID: nil, isWebLink: false, bundleID: id) == .outside)
+    // The Deck's own layout is set by no file: a link opens outside, as before.
+    #expect(ApplicationLayout().target(openerID: "com.apple.Safari", isWebLink: true, bundleID: id) == .outside)
+    // A file with no web position.
+    #expect(ApplicationLayout(apps: [.left: .board], setBy: "Applications/Default").target(openerID: nil, isWebLink: true, bundleID: id) == .outside)
+}
+
+@Test func theShiftArrowsThatLeaveAWebPage() {
+    #expect(BelowMove.up.leavesPage(below: .app(.web), onProjects: true))
+    #expect(BelowMove.down.leavesPage(below: nil, onProjects: false))
+    #expect(!BelowMove.up.leavesPage(below: nil, onProjects: false))
+    #expect(!BelowMove.down.leavesPage(below: .app(.web), onProjects: true))
+    #expect(!BelowMove.left.leavesPage(below: .app(.web), onProjects: true) && !BelowMove.right.leavesPage(below: nil, onProjects: false))
+}
