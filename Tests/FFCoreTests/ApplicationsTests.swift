@@ -88,3 +88,18 @@ private func write(_ text: String, _ url: URL) throws {
     #expect(layout.apps == ApplicationLayout.standard)
     #expect(layout.messages.count == 1 && layout.messages[0].contains("Applications/Alpha.md"))
 }
+
+@Test func aHeldKeyStopsAtANewPlace() {
+    var gate = RepeatGate()
+    // `drops` changes the gate, so each answer is taken first and checked after.
+    var drops = [gate.drops(isRepeat: false)]
+    // A held key repeats as usual while the owner is in the same place.
+    drops.append(gate.drops(isRepeat: true))
+    gate.placeChanged()
+    drops.append(gate.drops(isRepeat: true))
+    drops.append(gate.drops(isRepeat: true))
+    // A new press opens the gate again.
+    drops.append(gate.drops(isRepeat: false))
+    drops.append(gate.drops(isRepeat: true))
+    #expect(drops == [false, false, true, true, false, false])
+}

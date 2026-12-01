@@ -251,6 +251,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// The first Command-Q with a terminal open was pressed: the next one quits.
     private var quitAsked = false
+    /// Stops a held key at a new place below a project card. See `RepeatGate`.
+    private var repeatGate = RepeatGate()
 
     /// True when the event was used.
     private func handle(_ event: NSEvent) -> Bool {
@@ -268,7 +270,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             // Up and down scrolls the middle card's list; sideways moves between cards.
             // On the board a sideways scroll does nothing: the columns scroll up and down only. The same in a web page.
             // The same on the application card: its left and right are its apps, not the next project.
-            guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY), !model.showsBoard, model.below != .card, !model.pageHasKeys else { return false }
+            // The same in the terminal. It did nothing there before, when the terminal showed only with its board.
+            guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY), !model.showsBoard, !model.showsTerminal, model.below != .card, !model.pageHasKeys else { return false }
             let delta = event.scrollingDeltaX
             // One card per swipe: skip the glide after the fingers lift, and wait between steps.
             if event.momentumPhase.isEmpty, abs(delta) > (event.hasPreciseScrollingDeltas ? 8 : 0.5), Date().timeIntervalSince(lastScroll) > 0.45 {
@@ -277,6 +280,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             return true
         }
+        // A held key stops at a new place: when a key press moved the owner to the application card or to an app,
+        // the repeats of that key are dropped. They never get to the app: not to the board, not to a shell.
+        if repeatGate.drops(isRepeat: event.isARepeat) { return true }
+        let place = model.below
+        defer { if model.below != place { repeatGate.placeChanged() } }
         // A key press: first make sure the Deck knows if a web page has the cursor. If the Deck did not know, it took
         // the letters that are its own keys, such as L, away from the page.
         syncPageKeys()

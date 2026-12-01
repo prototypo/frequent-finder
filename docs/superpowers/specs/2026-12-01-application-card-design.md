@@ -1,7 +1,7 @@
 # The application card — Design
 
 Date: 2026-12-01
-Status: draft, waits for the owner's approval
+Status: approved by the owner on 2026-12-01; built on the branch `application-card`
 
 ## Why
 

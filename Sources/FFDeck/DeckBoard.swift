@@ -113,10 +113,15 @@ extension DeckModel {
 
     /// Shows the middle card's Kanban board in place of the cards, when it has one.
     func showBoard() {
+        // Only a project card has a place below it. A board of another card has no place to show: without this,
+        // the task search or a task link went to a screen with nothing on it.
+        guard let card, card.isProject else {
+            if let card, board != nil { error = "\(card.name) is not a project card. The Deck shows a board only for a project card." }
+            return
+        }
         guard board != nil else {
             // A project with no board: its application card, with the "new board" panel. When the panel closes
             // with no board made, the owner is on the application card.
-            guard card?.isProject == true else { return }
             below = .card
             return startBoard()
         }

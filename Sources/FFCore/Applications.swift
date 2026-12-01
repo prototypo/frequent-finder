@@ -27,6 +27,23 @@ public enum BelowMove: Sendable {
     case up, left, right, down
 }
 
+/// Drops the repeats of a held key after that key moved the owner to a new place below a project card.
+/// Without it, a held Shift-arrow runs on into the app that it shows: on the board it then moves a task.
+public struct RepeatGate: Sendable {
+    private var isClosed = false
+
+    public init() {}
+
+    /// True when this key press must be dropped. A press that is no repeat opens the gate again.
+    public mutating func drops(isRepeat: Bool) -> Bool {
+        if !isRepeat { isClosed = false }
+        return isRepeat && isClosed
+    }
+
+    /// A key press moved the owner to a new place: the repeats of that key are dropped.
+    public mutating func placeChanged() { isClosed = true }
+}
+
 /// What a project's application card has: the app of each position, and the card's text.
 /// The owner writes it in `Applications/<Project name>.md` of their vault; `Applications/Default.md` is for the
 /// projects with no file of their own.
