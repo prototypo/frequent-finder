@@ -32,8 +32,28 @@ final class DeckModel {
     private(set) var cards: [ProjectCard] = []
     /// 0 is the Today card. Card `n` is `cards[n - 1]`.
     private(set) var index = 0
-    /// The terminal of the middle card's project shows, in place of its Kanban board. See TerminalView.swift.
-    var showsTerminal = false
+    /// What shows below the middle project card: its application card, or one of its apps. Nil when the cards show.
+    /// It is one value, so two apps can never show at one time. See ApplicationCard.swift.
+    var below: Below?
+    /// The application card of each project card, by the card's name in lower case. `reload` reads them.
+    private(set) var layouts: [String: ApplicationLayout] = [:]
+    /// The project's window of each real app at a position, while the Deck and that app run. The key is the project's
+    /// name and the app's name, in small letters, with "/" between. Only in memory: macOS gives a window no lasting
+    /// name, so after the Deck starts again it makes a new window. See WindowCard.swift.
+    @ObservationIgnored var heldWindows: [String: (pid: pid_t, window: AXUIElement)] = [:]
+    /// The Deck is at work on a window card: it waits for an app or for a window. A second request does nothing.
+    @ObservationIgnored var startsWindow = false
+    /// The Deck is at work to show a window card again. A second request in that time does nothing.
+    @ObservationIgnored var showsWindowAgain = false
+    /// True puts the Deck's overlay on the level of normal windows, in front of them: it is then the background of a
+    /// real window. False puts it on its own level again, above the menu bar, with the keys. The app delegate sets it.
+    @ObservationIgnored var overlay: (_ behindWindow: Bool) -> Void = { _ in }
+    /// True while the Deck's overlay is on the screen. The app delegate sets it.
+    @ObservationIgnored var overlayShows: () -> Bool = { true }
+    /// The frame of the screen where the Deck's overlay is, as AppKit gives it. The app delegate sets it.
+    @ObservationIgnored var screenFrame: () -> CGRect = { NSScreen.screens.first?.frame ?? .zero }
+    /// The terminal of the middle card's project shows. See TerminalView.swift.
+    var showsTerminal: Bool { below == .app(.terminal) }
     /// The terminal tabs of each project card that has a terminal now, by the card's name, in the order of their numbers.
     var terminals: [String: [TerminalSession]] = [:]
     /// The place of the tab that shows, for each of those cards.
@@ -46,16 +66,22 @@ final class DeckModel {
     var pageHasKeys = false
     /// The web links of project cards that the owner opened in the Deck, as tabs, by card name. See WebCard.swift.
     var linkTabs: [String: [WebTab]] = [:]
-    /// The link card of the middle project shows, in place of the project card.
-    var showsLinks = false
+    /// The link card of the middle project shows.
+    var showsLinks: Bool { below == .app(.web) }
     /// The rows of the middle card that the owner marked with Space, for key W: what each row opens.
     var markedLinks: Set<String> = []
     /// What is chosen in the Lightbox. Nil when the Lightbox is not open. See LightboxView.swift.
     var lightbox: LightboxChoice?
     /// The card that was in the middle of the other level when the owner left it. See `level(of:)`.
     private(set) var otherIndex = 0
-    /// The chosen row of the middle card.
-    var row = 0
+    /// The chosen row of what shows: of the application card when it shows, else of the middle card. Each keeps
+    /// its own, so the middle card has its row again when the owner comes back up.
+    var row: Int {
+        get { below == .card ? applicationRow : cardRow }
+        set { if below == .card { applicationRow = newValue } else { cardRow = newValue } }
+    }
+    private var cardRow = 0
+    private var applicationRow = 0
     private(set) var git: [String: GitStatus] = [:]
     /// The git state of every project's repositories was read at least one time. See `looseEnds`.
     private(set) var looseEndsChecked = false
@@ -66,8 +92,8 @@ final class DeckModel {
     var projectIDs: [String: UUID] = [:]
     /// The owner's projects, read from their notes with the cards. The boards belong to these projects.
     var projectList = Config()
-    /// The board is shown in place of the cards. False again when the middle card changes or has no board.
-    var showsBoard = false
+    /// A board shows in place of the cards: the Big Board, or the middle project's own board.
+    var showsBoard: Bool { bigBoard || below == .app(.board) }
     /// The id of the chosen task on the board.
     var taskSelection: String?
     /// What is typed in the board's "new task" field. Nil when the field is not open.
@@ -208,7 +234,7 @@ final class DeckModel {
             git.merge(states) { _, new in new }
             looseEndsChecked = true
             let after = showsLooseEnds(card) ? looseEnds.count : 0
-            row = min(max(row + after - before, 0), max(rows.count - 1, 0))
+            cardRow = min(max(cardRow + after - before, 0), max(cardRows.count - 1, 0))
         }
     }
 
@@ -327,9 +353,17 @@ final class DeckModel {
         }
     }
 
-    func groups(of card: ProjectCard?) -> [CardGroup] {
+    func groups(of card: ProjectCard?) -> [CardGroup] { groups(sections(of: card), of: card) }
+
+    /// The text of the middle project's application card, as groups. All of it is the owner's.
+    var applicationGroups: [CardGroup] { groups(layout(of: card).sections.map { ($0, false) }, of: nil) }
+
+    /// The application card of a project card. The Deck's own layout until the files are read.
+    func layout(of card: ProjectCard?) -> ApplicationLayout { card.flatMap { layouts[$0.name.lowercased()] } ?? ApplicationLayout() }
+
+    private func groups(_ sections: [(NoteSection, Bool)], of card: ProjectCard?) -> [CardGroup] {
         var row = 0
-        return sections(of: card).enumerated().map { id, section in
+        return sections.enumerated().map { id, section in
             let project = projectCard(named: section.0.title, from: card)
             let titleRow = project.map { _ in row }
             if project != nil { row += 1 }
@@ -352,7 +386,10 @@ final class DeckModel {
 
     /// The middle card's things to open as one list, for the arrow keys: each group's title when it is a link to a
     /// project card, then the group's rows.
-    var rows: [Resource] {
+    var rows: [Resource] { below == .card ? layout(of: card).sections.flatMap(\.resources) : cardRows }
+
+    /// The middle card's own rows, also while its application card shows.
+    var cardRows: [Resource] {
         sections(of: card).flatMap { section in
             (projectCard(named: section.0.title, from: card).map { [Resource(label: $0.name, target: "deck://card/\($0.name)")] } ?? []) + section.0.resources
         }
@@ -387,7 +424,7 @@ final class DeckModel {
         Task { await loadAgenda() }
         let vaults = vaults
         Task {
-            let (new, ids, file, pictures, themes, theme, jobs, scripts, cardsTheme, twoThemes, list) = await Task.detached {
+            let (new, ids, file, pictures, themes, theme, jobs, scripts, cardsTheme, twoThemes, list, layouts) = await Task.detached {
                 // The dynamic cards first, then the project cards: two levels, each in its own order.
                 let loaded = vaults.loadCards()
                 let cards = loaded.filter { !$0.isProject } + loaded.filter(\.isProject)
@@ -395,8 +432,10 @@ final class DeckModel {
                 let config = Config(projects: vaults.projects())
                 let ids = Dictionary(cards.compactMap { card in card.projectID(in: config).map { (card.name, $0) } }, uniquingKeysWith: { first, _ in first })
                 // A boards file that cannot be read keeps the boards as they were.
+                // Each project's application card, from the owner's vault only.
+                let layouts = Dictionary(cards.filter(\.isProject).map { ($0.name.lowercased(), vaults.applicationLayout(for: $0.name)) }, uniquingKeysWith: { first, _ in first })
                 return (cards, ids, try? BoardsStore().load(), vaults.pictures(for: cards), vaults.themeNames(), vaults.currentTheme(), vaults.jobNames(), vaults.scriptNames(),
-                        vaults.currentTheme(top: true), vaults.usesTwoThemes(), config)
+                        vaults.currentTheme(top: true), vaults.usesTwoThemes(), config, layouts)
             }.value
             today = Day.today()
             if list != projectList { projectList = list }
@@ -415,17 +454,27 @@ final class DeckModel {
             if twoThemes != self.twoThemes { self.twoThemes = twoThemes }
             if jobs != self.jobs { self.jobs = jobs }
             if scripts != self.scripts { self.scripts = scripts }
-            if board == nil, !bigBoard { hideBoard() }
+            if layouts != self.layouts { self.layouts = layouts }
+            forgetWindowsWithNoPosition()
+            if board == nil, !bigBoard {
+                hideBoard()
+                // The board that showed is gone: `pmt` deleted it, or the other Mac did.
+                if below == .app(.board) { below = .card }
+            }
             if new != cards {
                 let name = card?.name
-                cards = new
-                if let name, let i = new.firstIndex(where: { $0.name == name }) {
-                    index = i + 1
-                } else {
-                    index = min(index, new.count)
+                let place = name.flatMap { name in new.firstIndex { $0.name == name } }
+                // The project whose application card or app shows is gone, or is no project now: the cards show.
+                // First, while the middle card is still that project, its app gives the keys back.
+                if below != nil, place.map({ new[$0].isProject }) != true {
+                    settle()
+                    below = nil
                 }
-                row = min(row, max(rows.count - 1, 0))
+                cards = new
+                index = place.map { $0 + 1 } ?? min(index, new.count)
+                cardRow = min(cardRow, max(cardRows.count - 1, 0))
             }
+            applicationRow = min(applicationRow, max(layout(of: card).sections.flatMap(\.resources).count - 1, 0))
             loadArt()
             refreshGit()
             // A task that was finished on a board, or with `pmt`, while its prompt card shows.
@@ -465,10 +514,10 @@ final class DeckModel {
     func go(to i: Int) {
         guard (0..<count).contains(i) else { return }
         error = nil
-        hideLinks()
-        leavePage()
+        settle()
+        below = nil
         markedLinks = []
-        hideBoard()
+        applicationRow = 0
         if level(of: i) != level(of: index) { otherIndex = index }
         index = i
         // The first chosen row is the card's own first row. The "Loose ends" above it are chosen only when the
@@ -512,14 +561,42 @@ final class DeckModel {
             if let i = cards.firstIndex(where: { $0.name == name }) { go(to: i + 1) }
             return
         }
-        let fromClaude = groups(of: card).first { $0.lines.contains { $0.row == row } }?.fromClaude ?? false
-        open {
-            switch resource.kind {
-            case .repo: try Launcher.openTerminal(at: resource.location, app: Vaults.terminal(config: nil))
-            case .note: try Launcher.open(Vaults.obsidianURL(vault: vault(fromClaude), file: resource.location))
-            default: try Launcher.open(resource.location)
+        // The application card is the owner's. On a card, a row can be from the AI's note.
+        let fromClaude = below == .card ? false : groups(of: card).first { $0.lines.contains { $0.row == row } }?.fromClaude ?? false
+        // What `open` gets: the path of a repository or a file, the address of a note in Obsidian, the address of a link.
+        let item = resource.kind == .note ? Vaults.obsidianURL(vault: vault(fromClaude), file: resource.location) : resource.location
+        // Outside the Deck, as before the Deck had positions: the item opens and the Deck hides.
+        let outside = { [self] in
+            open {
+                if resource.kind == .repo { try Launcher.openTerminal(at: item, app: Vaults.terminal(config: nil)) } else { try Launcher.open(item) }
             }
         }
+        // The owner's rule: an item opens in the project's position for the app that opens it, if the project has one.
+        switch target(of: resource) {
+        case .webCard: openTabs([resource])
+        case .window(let app): showWindow(app, opening: item, else: outside)
+        case .outside: outside()
+        }
+    }
+
+    /// The bundle ID of the app that opens a row: the terminal app of the settings for a repository, Obsidian for a
+    /// note, else the app that macOS opens the file or the link with. Nil when no app opens it.
+    func openerID(of resource: Resource) -> String? {
+        switch resource.kind {
+        case .repo: return Vaults.terminal(config: nil).bundleID
+        case .note: return "md.obsidian"
+        default:
+            // A location is an address with a scheme, or a path on the disk.
+            let url = URL(string: resource.location).flatMap { $0.scheme == nil ? nil : $0 } ?? URL(fileURLWithPath: resource.location)
+            return NSWorkspace.shared.urlForApplication(toOpen: url).flatMap { Bundle(url: $0)?.bundleIdentifier }
+        }
+    }
+
+    /// Where a row of the middle card opens, or a link in its text. A card that is no project card has no
+    /// positions: its items open outside the Deck, as before.
+    func target(of resource: Resource) -> RowTarget {
+        guard let card, card.isProject else { return .outside }
+        return layout(of: card).target(openerID: openerID(of: resource), isWebLink: Self.isWebLink(resource)) { RealApps.bundleID(named: $0) }
     }
 
     /// Shows an open task on its project's board, with the task chosen.
@@ -549,6 +626,17 @@ final class DeckModel {
         }
     }
 
+    /// Key E on the application card: opens the file that makes it, in Obsidian. That is the project's own file,
+    /// else the default file. The Deck makes no file: with none, it says where one goes.
+    func editApplications() {
+        guard let card else { return }
+        guard let file = layout(of: card).file else {
+            error = "\(card.name) has no application file. Make `Applications/\(VaultSetup.fileName(for: card.name)).md` or `Applications/Default.md` in your vault."
+            return
+        }
+        open { try Launcher.open(Vaults.obsidianURL(vault: vaults.human, file: file)) }
+    }
+
     /// A link inside a card's text.
     func openLink(_ url: URL) {
         // "#id" is a heading on this card, not something to open.
@@ -556,7 +644,13 @@ final class DeckModel {
             anchor = id
             return
         }
-        open { try Launcher.open(url.absoluteString) }
+        let link = Resource(label: url.absoluteString, target: url.absoluteString)
+        let outside = { [self] in open { try Launcher.open(url.absoluteString) } }
+        switch target(of: link) {
+        case .webCard: openTabs([link])
+        case .window(let app): showWindow(app, opening: url.absoluteString, else: outside)
+        case .outside: outside()
+        }
     }
 
     /// The overlay hides only when the thing did open; else the reason shows.

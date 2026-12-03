@@ -2,8 +2,8 @@ import FFCore
 import PMTCore
 import SwiftUI
 
-/// The sign below a card that it has a Kanban board: the board's columns with their task counts.
-/// A click, or shift-down, shows the board.
+/// The tab below a project card that has a Kanban board: the board's columns with their task counts.
+/// A click, or shift-down, shows the project's application card. The board is one of its apps.
 struct BoardTab: View {
     @Environment(DeckModel.self) private var model
     let columns: [BoardColumn]
@@ -12,7 +12,7 @@ struct BoardTab: View {
 
     var body: some View {
         Button {
-            model.showBoard()
+            model.enter(.card)
         } label: {
             HStack(spacing: 18) {
                 Label("Kanban board", systemImage: "rectangle.split.3x1").fontWeight(.semibold)
@@ -20,7 +20,7 @@ struct BoardTab: View {
                     Text("\(column.name) \(column.total)").opacity(0.75).lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                Text("⇧↓ show").opacity(0.6).fixedSize()
+                Text("⇧↓ applications").opacity(0.6).fixedSize()
             }
             .font(.system(size: 15))
             .padding(.horizontal, 22)
@@ -30,11 +30,10 @@ struct BoardTab: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Show the Kanban board. " + columns.map { "\($0.name): \($0.total)" }.joined(separator: ", "))
+        .accessibilityLabel("Show the applications of this project. Kanban board: " + columns.map { "\($0.name): \($0.total)" }.joined(separator: ", "))
     }
 }
 
-/// The sign below a project card with no board: a click, or shift-down, opens the "new board" panel.
 /// The tab below a card of the top level: the project cards are one level down.
 struct LevelTab: View {
     @Environment(DeckModel.self) private var model
@@ -63,12 +62,14 @@ struct LevelTab: View {
     }
 }
 
+/// The tab below a project card with no board: a click, or shift-down, shows the project's application card.
+/// A new board is made from there. A deleted board comes back with key U, here on the project card.
 struct NewBoardTab: View {
     @Environment(DeckModel.self) private var model
 
     var body: some View {
         Button {
-            model.startBoard()
+            model.enter(.card)
         } label: {
             HStack(spacing: 18) {
                 // A board that was deleted can come back; the tab says so for as long as the trash keeps it.
@@ -76,11 +77,11 @@ struct NewBoardTab: View {
                     Label("Deleted Kanban board", systemImage: "rectangle.split.3x1")
                     Text("deleted \(deleted.deleted.formatted(.dateTime.day().month(.abbreviated)))")
                     Spacer(minLength: 0)
-                    Text("U bring it back     ⇧↓ make a new one").fixedSize()
+                    Text("U bring it back     ⇧↓ applications").fixedSize()
                 } else {
                     Label("No Kanban board", systemImage: "rectangle.split.3x1")
                     Spacer(minLength: 0)
-                    Text("⇧↓ make one").fixedSize()
+                    Text("⇧↓ applications").fixedSize()
                 }
             }
             .font(.system(size: 15))
@@ -92,7 +93,7 @@ struct NewBoardTab: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Make a Kanban board for this project")
+        .accessibilityLabel("Show the applications of this project. It has no Kanban board.")
     }
 }
 
@@ -161,7 +162,7 @@ struct BoardCard: View {
                     if columns.isEmpty { Text("No project has a board yet.").font(.title2).opacity(0.8).frame(maxWidth: .infinity, maxHeight: .infinity) }
                 }
                 Text(isBig ? "↑ ↓ ← → choose     ⇧← ⇧→ move     ⏎ edit     D done     N new     ⌫ delete     U undelete     / search     B or esc back"
-                     : "↑ ↓ ← → choose     ⇧← ⇧→ move     ⏎ edit     D done     N new     ⌫ delete     U undelete     C column     / search     B big board     ⇧⌫ delete board     ⇧↑ card     ⇧↓ terminal")
+                     : "↑ ↓ ← → choose     ⇧← ⇧→ move     ⏎ edit     D done     N new     ⌫ delete     U undelete     C column     / search     B big board     ⇧⌫ delete board     ⇧↑ applications")
                     .font(.system(size: 14))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)

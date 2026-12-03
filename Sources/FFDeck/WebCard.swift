@@ -137,17 +137,24 @@ extension DeckModel {
     /// The links are the marked rows, else the chosen row; with `all`, every web link of the card.
     /// With no link to open, it shows the project's link card again when it has one.
     func openLinks(all: Bool) {
-        guard let card, card.isProject, !showsBoard else { return }
+        guard let card, card.isProject, below == nil, !bigBoard else { return }
         let links = rows.filter(Self.isWebLink)
         let wanted = all ? links
             : !markedLinks.isEmpty ? links.filter { markedLinks.contains($0.location) }
             : rows.indices.contains(row) && Self.isWebLink(rows[row]) ? [rows[row]] : []
-        var tabs = linkTabs[card.name] ?? []
-        guard !wanted.isEmpty || !tabs.isEmpty else {
+        guard !wanted.isEmpty || linkTabs[card.name]?.isEmpty == false else {
             error = links.isEmpty ? "\(card.name) has no web links with an https address."
                 : "Choose a web link first, or mark some with Space. ⇧W opens all \(links.count)."
             return
         }
+        openTabs(wanted)
+    }
+
+    /// Adds these links as tabs of the middle project's web card, and shows the card with the first of them.
+    /// A link that has a tab already gets no second one. Key W uses it, and a link row that goes to the web card.
+    func openTabs(_ wanted: [Resource]) {
+        guard let card, card.isProject else { return }
+        var tabs = linkTabs[card.name] ?? []
         error = nil
         var first: Int?
         for link in wanted {
@@ -164,15 +171,39 @@ extension DeckModel {
         linkTabs[card.name] = tabs
         if let first { webTabChoice[card.name] = first }
         markedLinks = []
-        showsLinks = true
+        below = .app(.web)
         loadWebPage()
     }
 
-    /// Esc or shift-up on the link card: back to the project card. The pages stay loaded; key W shows them again.
+    /// Goes to the web card of the middle project's links, from its application card. With no tab open, it opens
+    /// the https links of the owner's note as tabs, 9 at most. Only the links of the owner's note: the owner did
+    /// not choose these one by one, so a link that an AI session wrote must not load. A page loads when its tab shows.
+    func showWeb() {
+        guard let card, card.isProject else { return }
+        if (linkTabs[card.name] ?? []).isEmpty {
+            var tabs: [WebTab] = []
+            let links = (card.human?.sections ?? []).flatMap(\.resources).filter(Self.isWebLink)
+            for link in links {
+                guard let address = URL(string: link.location), !tabs.contains(where: { $0.address == address }), tabs.count < 9 else { continue }
+                tabs.append(WebTab(name: link.label, address: address))
+            }
+            guard !tabs.isEmpty else {
+                error = "\(card.name) has no web links with an https address."
+                below = .card
+                return
+            }
+            linkTabs[card.name] = tabs
+            webTabChoice[card.name] = 0
+        }
+        below = .app(.web)
+        loadWebPage()
+    }
+
+    /// Esc or shift-up on the link card: back to the application card. The pages stay loaded.
     func hideLinks() {
         guard showsLinks else { return }
         leavePage()
-        showsLinks = false
+        below = .card
     }
 
     /// Command-W: closes the tab that shows, and its page goes. With no tab left, the link card goes too.
@@ -195,7 +226,7 @@ extension DeckModel {
         for key in webPages.keys where key.hasPrefix(card.name + "\n") { webPages[key] = nil }
         linkTabs[card.name] = nil
         webTabChoice[card.name] = nil
-        showsLinks = false
+        if showsLinks { below = .card }
     }
 }
 
@@ -274,9 +305,9 @@ struct WebCardBody: View {
         let tab = tabs.count > 1 ? "1–\(tabs.count) tab" : ""
         if model.pageHasKeys && isHero {
             return ["The keys go to the page.", "⌘esc the Deck's keys", "⌘\\ fill password", "⌘[ ⌘] back, forward", "⌘R load again", tab.isEmpty ? "" : "⌘" + tab,
-                    isLinks ? "⌘W close tab" : ""].filter { !$0.isEmpty }.joined(separator: "     ")
+                    isLinks ? "⌘W close tab" : "", isLinks ? "⇧↑ applications" : ""].filter { !$0.isEmpty }.joined(separator: "     ")
         }
-        return (isLinks ? ["⏎ or a click: type in the page", tab, "⌘W close tab", "⇧⌘W close all", "esc project card"]
+        return (isLinks ? ["⏎ or a click: type in the page", tab, "⌘W close tab", "⇧⌘W close all", "⇧↑ or esc applications"]
             : ["⏎ or a click: type in the page", tab, "← → card", "E edit", "L lightbox", "esc hide"]).filter { !$0.isEmpty }.joined(separator: "     ")
     }
 

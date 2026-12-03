@@ -142,6 +142,12 @@ extension Vaults {
         // The AI's note and the theme pictures belong to the card by its name.
         let theirs = claude.appendingPathComponent("Projects/\(was).md")
         if fm.fileExists(atPath: theirs.path) { try? fm.moveItem(at: theirs, to: theirs.deletingLastPathComponent().appendingPathComponent(name + ".md")) }
+        // The project's application file, in the owner's vault, belongs to it by its name too. Letter case does not
+        // count in its name. A file that has the new name already stays as it is: a move never replaces a file.
+        let applications = human.appendingPathComponent("Applications")
+        let own = ((try? fm.contentsOfDirectory(at: applications, includingPropertiesForKeys: nil)) ?? [])
+            .first { $0.pathExtension == "md" && $0.deletingPathExtension().lastPathComponent.caseInsensitiveCompare(was) == .orderedSame }
+        if let own { try? fm.moveItem(at: own, to: applications.appendingPathComponent(name + ".md")) }
         for theme in (try? fm.contentsOfDirectory(at: claude.appendingPathComponent("Themes"), includingPropertiesForKeys: nil)) ?? [] where theme.pathExtension == "md" {
             guard let themeText = try? String(contentsOf: theme, encoding: .utf8) else { continue }
             let renamed = NoteEditor.renameGroup(was, to: name, in: themeText)

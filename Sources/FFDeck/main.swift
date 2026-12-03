@@ -15,13 +15,17 @@ final class OverlayPanel: NSPanel {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model = DeckModel()
     private var panel: OverlayPanel!
+    /// The overlay's own level: above the menu bar, so it covers the whole screen.
+    private static let overlayLevel = NSWindow.Level(NSWindow.Level.mainMenu.rawValue + 1)
+    /// Shift-up as a hot key, while it is one. See `syncShiftUp`.
+    private var shiftUp: EventHotKeyRef?
     private var lastScroll = Date.distantPast
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // The Deck is a normal app: it is in the task switcher and in the Dock, and it is the active app while its
         // panel shows. When the panel hides, the app hides, and the app that was in front before is in front again.
         panel = OverlayPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.level = NSWindow.Level(NSWindow.Level.mainMenu.rawValue + 1)
+        panel.level = Self.overlayLevel
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.hidesOnDeactivate = false
         panel.backgroundColor = .black
@@ -31,6 +35,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.contentView = NSHostingView(rootView: RootView().environment(model))
 
         model.hide = { [weak self] in self?.hide() }
+        model.overlayShows = { [weak self] in self?.panel.isVisible == true }
+        model.overlay = { [weak self] behindWindow in self?.setOverlay(behindWindow: behindWindow) }
+        model.screenFrame = { [weak self] in self?.panel.screen?.frame ?? NSScreen.screens[0].frame }
+        // A different app is the front app now: Shift-up belongs to the Deck only while the app of a window card is in front.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
+            MainActor.assumeIsolated { self?.frontChanged(to: pid) }
+        }
+        // An app that quits takes its windows with it.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            guard let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier else { return }
+            MainActor.assumeIsolated { self?.appQuit(pid) }
+        }
         installEditMenu()
         NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel, .leftMouseDown]) { [weak self] event in
             self?.handle(event) == true ? nil : event
@@ -104,15 +121,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// The Deck hides when another window takes the keys. Not while macOS shows its Passwords window for a web
     /// page: the owner must see the page that the login goes into.
+    /// And not while a window card shows: the real app has the keys then, and the Deck is its background.
     func windowDidResignKey(_ notification: Notification) {
-        if !waitsForPasswords { hide() }
+        if !waitsForPasswords, !model.showsWindow { hide() }
     }
 
     /// The Passwords window is gone and the Deck has the keys again: they go back to the page.
+    /// Or the owner clicked the Deck while it was the background of a window card.
     func windowDidBecomeKey(_ notification: Notification) {
-        guard waitsForPasswords else { return }
+        guard waitsForPasswords else { return comeBack() }
         waitsForPasswords = false
         model.usePage()
+    }
+
+    /// The owner comes to the Deck while its overlay is on the level of normal windows: with a click on it, the task
+    /// switcher or the Dock. At a window card, the project's window comes in front again and gets the keys: the
+    /// overlay must never cover it. At any other place the project's window went while a different app was in front,
+    /// and the overlay goes up now.
+    private func comeBack() {
+        guard panel.isVisible, panel.level == .normal else { return }
+        if model.showsWindow { model.showWindowAgain() } else { setOverlay(behindWindow: false) }
+    }
+
+    /// A different app is the front app.
+    private func frontChanged(to pid: pid_t?) {
+        // The app of the window card quit while it was in front, and this news came before the news of its end.
+        if shiftUp != nil, let shown = model.shownWindow, NSRunningApplication(processIdentifier: shown.pid)?.isTerminated ?? true { appQuit(shown.pid) }
+        syncShiftUp()
+        // The app of the window card is in front again, with the project's window as its main window: the overlay
+        // goes directly behind that window again, in front of the windows of the app that was in front.
+        guard panel.isVisible, let shown = model.shownWindow, shown.pid == pid, let main = RealWindows.mainWindow(of: shown.pid), CFEqual(main, shown.window),
+              let number = RealWindows.number(of: shown.window, pid: shown.pid) else { return }
+        panel.order(.below, relativeTo: Int(number))
+    }
+
+    /// An app quit: the Deck forgets its windows. The Shift-up hot key says if that app was in front with its window card.
+    private func appQuit(_ pid: pid_t) {
+        let wasFront = shiftUp != nil && model.shownWindow?.pid == pid
+        RealWindows.unwatch(pid)
+        for (key, held) in model.heldWindows where held.pid == pid { model.windowGone(key, appWasFront: wasFront) }
+        syncShiftUp()
     }
 
     /// The Deck is the active app again. After the Passwords window, its panel takes the keys again.
@@ -122,6 +170,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             panel.makeKey()
         } else if isReady, !panel.isVisible {
             show()
+        } else {
+            comeBack()
         }
     }
 
@@ -131,6 +181,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if model.terminals.isEmpty || quitAsked { return .terminateNow }
         quitAsked = true
         let count = model.terminals.values.map(\.count).reduce(0, +)
+        // At a window card the real app has the keys, and a second ⌘Q would quit that app. The application card
+        // shows first: the Deck's overlay goes up and takes the keys.
+        if model.showsWindow { model.enter(.card) }
         if isReady, !panel.isVisible { show() }
         model.error = "\(count == 1 ? "1 terminal is" : "\(count) terminals are") open. Press ⌘Q again to quit and end \(count == 1 ? "it" : "them")."
         return .terminateCancel
@@ -141,19 +194,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func toggle() { panel.isVisible ? hide() : show() }
 
+    /// The overlay has two levels. On its own level it is above the menu bar and has the keys. For a window card it
+    /// goes down to the level of normal windows and comes in front of them: the real window then comes in front of
+    /// the overlay, the overlay covers all other windows, and the menu bar shows the menus of the real app.
+    private func setOverlay(behindWindow: Bool) {
+        panel.level = behindWindow ? .normal : Self.overlayLevel
+        // A hidden Deck stays hidden: `show()` puts the overlay where the model's place needs it.
+        guard panel.isVisible else { return }
+        panel.orderFrontRegardless()
+        if !behindWindow {
+            panel.makeKey()
+            if !NSApp.isActive { NSApp.activate() }
+        }
+        // After the model has its new place.
+        DispatchQueue.main.async { [weak self] in self?.syncShiftUp() }
+    }
+
+    /// Makes Shift-up the Deck's hot key, or gives it back. The Shift-arrows always move in the Deck, also when a real
+    /// app has the keys: from a window card, Shift-up goes back to the application card. The Deck takes the key from
+    /// other apps only while a window card shows and the app of that card is the front app. In every other case the
+    /// key belongs to the app that has it.
+    func syncShiftUp() {
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let wanted = panel.isVisible && model.shownWindow.map { $0.pid == front } == true
+        if wanted, shiftUp == nil {
+            RegisterEventHotKey(UInt32(kVK_UpArrow), UInt32(shiftKey), EventHotKeyID(signature: hotKeySignature, id: shiftUpHotKey), GetApplicationEventTarget(), 0, &shiftUp)
+        } else if !wanted, let ref = shiftUp {
+            UnregisterEventHotKey(ref)
+            shiftUp = nil
+        }
+    }
+
     func show() {
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.screens[0]
         panel.setFrame(screen.frame, display: true)
+        panel.level = model.showsWindow ? .normal : Self.overlayLevel
         panel.orderFrontRegardless()
-        panel.makeKey()
-        // The active app, so the task switcher shows the Deck as the app in front.
-        if !NSApp.isActive { NSApp.activate() }
-        model.focusTerminal()
+        if model.showsWindow {
+            // The Deck comes back at a window card: the project's window comes in front of it and gets the keys.
+            // If the window is gone, the application card shows.
+            model.showWindowAgain()
+        } else {
+            panel.makeKey()
+            // The active app, so the task switcher shows the Deck as the app in front.
+            if !NSApp.isActive { NSApp.activate() }
+            model.focusTerminal()
+        }
         model.reload()
     }
 
     func hide() {
         panel.orderOut(nil)
+        syncShiftUp()
         // The app hides too. That gives the front back to the last app, and macOS does not bring a hidden app to the
         // front by itself when another app quits. The task switcher and the Dock show the Deck again.
         NSApp.hide(nil)
@@ -251,6 +343,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// The first Command-Q with a terminal open was pressed: the next one quits.
     private var quitAsked = false
+    /// Stops a held key at a new place below a project card. See `RepeatGate`.
+    private var repeatGate = RepeatGate()
 
     /// True when the event was used.
     private func handle(_ event: NSEvent) -> Bool {
@@ -267,7 +361,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if event.type == .scrollWheel {
             // Up and down scrolls the middle card's list; sideways moves between cards.
             // On the board a sideways scroll does nothing: the columns scroll up and down only. The same in a web page.
-            guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY), !model.showsBoard, !model.pageHasKeys else { return false }
+            // The same on the application card: its left and right are its apps, not the next project.
+            // The same in the terminal. It did nothing there before, when the terminal showed only with its board.
+            // The same on the background of a window card: the one move from it is shift-up.
+            guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY), !model.showsBoard, !model.showsTerminal, model.below != .card, !model.pageHasKeys, !model.showsWindow else { return false }
             let delta = event.scrollingDeltaX
             // One card per swipe: skip the glide after the fingers lift, and wait between steps.
             if event.momentumPhase.isEmpty, abs(delta) > (event.hasPreciseScrollingDeltas ? 8 : 0.5), Date().timeIntervalSince(lastScroll) > 0.45 {
@@ -276,6 +373,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             return true
         }
+        // A held key stops at a new place: when a key press moved the owner to the application card or to an app,
+        // the repeats of that key are dropped. They never get to the app: not to the board, not to a shell.
+        if repeatGate.drops(isRepeat: event.isARepeat) { return true }
+        let place = model.below
+        defer { if model.below != place { repeatGate.placeChanged() } }
         // A key press: first make sure the Deck knows if a web page has the cursor. If the Deck did not know, it took
         // the letters that are its own keys, such as L, away from the page.
         syncPageKeys()
@@ -287,7 +389,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         quitAsked = false
         if model.pageHasKeys {
-            // A web page takes every key, Esc too. Command-Esc comes out: the Deck's own keys work again.
+            // A Shift-arrow that is a move from this place is the Deck's, in a web page too: the Shift-arrows always
+            // move in the Deck. From a project's web card that is shift-up, to the application card. From a web card
+            // of the top level it is shift-down, to the project cards. A held key goes one step only.
+            if modifiers.isEmpty, event.modifierFlags.contains(.shift),
+               let move: BelowMove = Int(event.keyCode) == kVK_UpArrow ? .up : Int(event.keyCode) == kVK_DownArrow ? .down : nil,
+               move.leavesPage(below: model.below, onProjects: model.onProjects) {
+                if !event.isARepeat {
+                    if move == .up {
+                        model.hideLinks()
+                    } else {
+                        model.leavePage()
+                        model.switchLevel()
+                    }
+                }
+                return true
+            }
+            // A web page takes every other key, Esc too. Command-Esc comes out: the Deck's own keys work again.
             guard modifiers == .command else { return false }
             let page = model.shownPage?.view
             // The Deck has no Edit menu, so it sends these to the page itself.
@@ -315,9 +433,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return true
         }
         if model.showsTerminal {
-            // The terminal takes every key, Esc too. Only shift-up comes out: it goes back to the board.
+            // The terminal takes every key, Esc too. Only shift-up comes out: it goes back to the application card.
+            // A held key goes one step only.
             if modifiers.isEmpty, event.modifierFlags.contains(.shift), event.keyCode == kVK_UpArrow {
-                model.hideTerminal()
+                if !event.isARepeat { model.hideTerminal() }
                 return true
             }
             // The keys with Command are the Deck's: no program in a terminal gets those.
@@ -376,7 +495,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             switch Int(event.keyCode) {
             case kVK_Return, kVK_ANSI_KeypadEnter: model.usePage()
             case kVK_Escape: model.hideLinks()
-            case kVK_UpArrow where shift: model.hideLinks()
+            case kVK_UpArrow where shift: if !event.isARepeat { model.hideLinks() }
             case kVK_ANSI_L: model.openLightbox()
             case let key where Self.digits.contains(key): model.chooseWebTab(Self.digits.firstIndex(of: key) ?? 0)
             default: return false
@@ -419,13 +538,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return true
         }
         if model.showsBoard {
-            // On the board the arrows choose a task, and with shift they move it. Shift-up goes back to the card.
+            // On the board the arrows choose a task, and with shift they move it. Shift-up goes back to the
+            // application card. Shift-down does nothing: an app connects only to the application card.
             switch Int(event.keyCode) {
             case kVK_LeftArrow: shift ? model.moveTask(-1) : model.chooseTask(dx: -1, dy: 0)
             case kVK_RightArrow: shift ? model.moveTask(1) : model.chooseTask(dx: 1, dy: 0)
-            // Shift-down goes one more level down: the project's terminal.
-            case kVK_DownArrow: shift ? model.showTerminal() : model.chooseTask(dx: 0, dy: 1)
-            case kVK_UpArrow: shift ? model.closeBoard() : model.chooseTask(dx: 0, dy: -1)
+            case kVK_DownArrow: if !shift { model.chooseTask(dx: 0, dy: 1) }
+            case kVK_UpArrow: if !shift { model.chooseTask(dx: 0, dy: -1) } else if !event.isARepeat { model.closeBoard() }
             case kVK_ANSI_D: model.finishTask()
             case kVK_ANSI_N: model.startTask()
             // B shows the Big Board, and on the Big Board it goes back.
@@ -442,13 +561,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             return true
         }
+        if model.showsWindow {
+            // A window card shows, and the Deck has the keys for a moment: the owner clicked its background. The one
+            // move from a window card is shift-up, to the application card. No other key of the Deck acts here.
+            if shift, Int(event.keyCode) == kVK_UpArrow, !event.isARepeat { model.move(below: .up) }
+            return true
+        }
+        if model.below == .card {
+            // The application card of a project. Left, right and shift-down go to the app in that position, and
+            // shift-up goes back to the project card. Up and down choose a row of the card's text. No other key
+            // of a project card acts here. A held key goes one step only, so it never runs on into an app.
+            switch Int(event.keyCode) {
+            case kVK_LeftArrow: if !event.isARepeat { model.move(below: .left) }
+            case kVK_RightArrow: if !event.isARepeat { model.move(below: .right) }
+            case kVK_DownArrow: if !shift { model.move(1) } else if !event.isARepeat { model.move(below: .down) }
+            case kVK_UpArrow: if !shift { model.move(-1) } else if !event.isARepeat { model.move(below: .up) }
+            case kVK_Return, kVK_ANSI_KeypadEnter: model.activate()
+            case kVK_Escape: hide()
+            case kVK_ANSI_E: model.editApplications()
+            case kVK_ANSI_T: model.nextTheme()
+            case kVK_ANSI_L: model.openLightbox()
+            default: break
+            }
+            return true
+        }
         switch Int(event.keyCode) {
         case kVK_LeftArrow: model.step(-1)
         case kVK_RightArrow: model.step(1)
         // Shift-down goes one level down: from the top level to the project cards, and from a project card to its
-        // Kanban board (or it offers to make one). Shift-up goes back up.
+        // application card. Shift-up goes back up.
         case kVK_DownArrow:
-            if !shift { model.move(1) } else if !model.onProjects { model.switchLevel() } else if model.board != nil { model.showBoard() } else { model.startBoard() }
+            if !shift { model.move(1) } else if !model.onProjects { model.switchLevel() } else if !event.isARepeat { model.move(below: .down) }
         case kVK_UpArrow: shift ? (model.onProjects ? model.switchLevel() : ()) : model.move(-1)
         case kVK_Return, kVK_ANSI_KeypadEnter: model.activate()
         case kVK_Escape: hide()
@@ -486,17 +629,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 }
 
+/// The Deck's hot keys have one signature ("FFDK") and each its own number.
+let hotKeySignature: OSType = 0x4646_444B
+let toggleHotKey: UInt32 = 1
+let shiftUpHotKey: UInt32 = 2
+
 /// Control-Option-Space shows or hides the overlay from any app. False when the keys are taken.
+/// The same handler gets Shift-up while that is a hot key: it goes one step up in the Deck. See `syncShiftUp`.
 // ponytail: fixed keys; read them from a setting when someone needs different ones.
 @MainActor
 func installHotKey() -> Bool {
     var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-    InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-        MainActor.assumeIsolated { (NSApp.delegate as? AppDelegate)?.toggle() }
+    InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+        var key = EventHotKeyID()
+        GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &key)
+        let number = key.id
+        MainActor.assumeIsolated {
+            let delegate = NSApp.delegate as? AppDelegate
+            // Shift-up goes one step only: a press that comes after the window card is gone does nothing.
+            if number == shiftUpHotKey { if delegate?.model.showsWindow == true { delegate?.model.move(below: .up) } } else { delegate?.toggle() }
+        }
         return noErr
     }, 1, &spec, nil, nil)
     var ref: EventHotKeyRef?
-    return RegisterEventHotKey(UInt32(kVK_Space), UInt32(controlKey | optionKey), EventHotKeyID(signature: 0x4646_444B, id: 1),
+    return RegisterEventHotKey(UInt32(kVK_Space), UInt32(controlKey | optionKey), EventHotKeyID(signature: hotKeySignature, id: toggleHotKey),
                                GetApplicationEventTarget(), 0, &ref) == noErr
 }
 

@@ -4,6 +4,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# The identity that signs the two apps. With the owner's "Apple Development" certificate, macOS knows a new build
+# as the same app, so a permission that the owner gave (Accessibility, the calendar) stays. With no certificate
+# the apps are signed with no identity, and macOS takes each new build for a new app.
+# FF_SIGN_IDENTITY names a different identity.
+IDENTITY="${FF_SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Apple Development[^"]*\)".*/\1/p' | head -1 || true)}"
+IDENTITY="${IDENTITY:--}"
+if [ "$IDENTITY" = "-" ]; then echo "Signing with no identity: this Mac has no Apple Development certificate."; else echo "Signing with: $IDENTITY"; fi
+
 swift build -c release
 BIN="$(swift build -c release --show-bin-path)"
 APP=build/FrequentFinder.app
@@ -36,7 +44,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </dict>
 </plist>
 PLIST
-codesign --force --sign - "$APP"
+codesign --force --sign "$IDENTITY" "$APP"
 
 # The Deck experiment: the same projects as cards, read from two Obsidian vaults.
 # It has no URL scheme, so project links still go to the main app.
@@ -64,7 +72,7 @@ cat > "$DECK/Contents/Info.plist" <<'PLIST'
 </dict>
 </plist>
 PLIST
-codesign --force --sign - "$DECK"
+codesign --force --sign "$IDENTITY" "$DECK"
 
 mkdir -p "$HOME/.local/bin"
 cp "$BIN/ff" "$HOME/.local/bin/ff"
