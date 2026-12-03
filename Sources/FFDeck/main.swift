@@ -576,7 +576,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             case kVK_RightArrow: if !event.isARepeat { model.move(below: .right) }
             case kVK_DownArrow: if !shift { model.move(1) } else if !event.isARepeat { model.move(below: .down) }
             case kVK_UpArrow: if !shift { model.move(-1) } else if !event.isARepeat { model.move(below: .up) }
-            case kVK_Return, kVK_ANSI_KeypadEnter: model.activate()
+            case kVK_Return, kVK_ANSI_KeypadEnter: model.activate(inTerminal: shift)
             case kVK_Escape: hide()
             case kVK_ANSI_E: model.editApplications()
             case kVK_ANSI_T: model.nextTheme()
@@ -593,7 +593,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case kVK_DownArrow:
             if !shift { model.move(1) } else if !model.onProjects { model.switchLevel() } else if !event.isARepeat { model.move(below: .down) }
         case kVK_UpArrow: shift ? (model.onProjects ? model.switchLevel() : ()) : model.move(-1)
-        case kVK_Return, kVK_ANSI_KeypadEnter: model.activate()
+        case kVK_Return, kVK_ANSI_KeypadEnter: model.activate(inTerminal: shift)
         case kVK_Escape: hide()
         case kVK_ANSI_E: model.edit(model.card)
         case kVK_ANSI_T: model.nextTheme()

@@ -546,8 +546,9 @@ final class DeckModel {
         if i != index { go(to: i) }
     }
 
-    /// Opens the chosen row of the middle card.
-    func activate() {
+    /// Opens the chosen row of the middle card: Return. With `inTerminal`, Shift-Return: a row that is on the disk
+    /// opens in a terminal, as its terminal button does; any other row opens as with Return.
+    func activate(inTerminal: Bool = false) {
         error = nil
         // On a web card, Return gives the keys to the page.
         if card?.kind(jobs: jobs) == .web { return usePage() }
@@ -561,16 +562,14 @@ final class DeckModel {
             if let i = cards.firstIndex(where: { $0.name == name }) { go(to: i + 1) }
             return
         }
+        if inTerminal, resource.folder != nil { return openPlace(resource, .terminal) }
         // The application card is the owner's. On a card, a row can be from the AI's note.
         let fromClaude = below == .card ? false : groups(of: card).first { $0.lines.contains { $0.row == row } }?.fromClaude ?? false
-        // What `open` gets: the path of a repository or a file, the address of a note in Obsidian, the address of a link.
+        // What `open` gets: the path of a folder or a file, the address of a note in Obsidian, the address of a link.
+        // macOS opens a folder or a repository in Finder, and a file in its default app.
         let item = resource.kind == .note ? Vaults.obsidianURL(vault: vault(fromClaude), file: resource.location) : resource.location
         // Outside the Deck, as before the Deck had positions: the item opens and the Deck hides.
-        let outside = { [self] in
-            open {
-                if resource.kind == .repo { try Launcher.openTerminal(at: item, app: Vaults.terminal(config: nil)) } else { try Launcher.open(item) }
-            }
-        }
+        let outside = { [self] in open { try Launcher.open(item) } }
         // The owner's rule: an item opens in the project's position for the app that opens it, if the project has one.
         switch target(of: resource) {
         case .webCard: openTabs([resource])
@@ -579,17 +578,50 @@ final class DeckModel {
         }
     }
 
-    /// The bundle ID of the app that opens a row: the terminal app of the settings for a repository, Obsidian for a
-    /// note, else the app that macOS opens the file or the link with. Nil when no app opens it.
+    /// The bundle ID of the app that opens a row: Obsidian for a note, else the app that macOS opens the folder, the
+    /// file or the link with. Nil when no app opens it.
     func openerID(of resource: Resource) -> String? {
         switch resource.kind {
-        case .repo: return Vaults.terminal(config: nil).bundleID
         case .note: return "md.obsidian"
         default:
             // A location is an address with a scheme, or a path on the disk.
             let url = URL(string: resource.location).flatMap { $0.scheme == nil ? nil : $0 } ?? URL(fileURLWithPath: resource.location)
             return NSWorkspace.shared.urlForApplication(toOpen: url).flatMap { Bundle(url: $0)?.bundleIdentifier }
         }
+    }
+
+    /// The two buttons of a row that is on the disk.
+    enum Place { case finder, terminal }
+
+    /// A button of a row that is on the disk: its folder in Finder, or a terminal there. For a file, Finder shows
+    /// the file in its folder, and the terminal opens at that folder. The owner's rule for rows is the rule here:
+    /// the place opens in the project's window of Finder or of the terminal app, if a position holds that app.
+    func openPlace(_ resource: Resource, _ place: Place) {
+        guard let folder = resource.folder else { return }
+        error = nil
+        let terminal = Vaults.terminal(config: nil)
+        let outside = { [self] in
+            open {
+                switch place {
+                case .terminal: try Launcher.openTerminal(at: folder, app: terminal)
+                case .finder: if resource.kind == .file { try Launcher.open("-R", resource.location) } else { try Launcher.open(folder) }
+                }
+            }
+        }
+        guard let card, card.isProject else { return outside() }
+        let opener = place == .finder ? "com.apple.finder" : terminal.bundleID
+        // ponytail: in the project's Finder window, a file's folder shows and the file is not chosen. `open -R` makes a window of its own.
+        if case .window(let app) = layout(of: card).target(openerID: opener, isWebLink: false, bundleID: { RealApps.bundleID(named: $0) }) {
+            showWindow(app, opening: folder, else: outside)
+        } else {
+            outside()
+        }
+    }
+
+    /// Puts a group of a card on the clipboard as plain text: its title and its lines, as the card shows them.
+    func copy(_ group: CardGroup) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(NoteSection(title: group.title, lines: group.lines.map(\.line)).plainText, forType: .string)
     }
 
     /// Where a row of the middle card opens, or a link in its text. A card that is no project card has no
