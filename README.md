@@ -154,6 +154,12 @@ Any text. The application card shows it.
 - A file with no position gives only its text. Thus a project can have its own text and the default positions.
 - An app can be in one position only. The card tells you when a file has a word it does not know, or an app in two positions.
 - A list item with one link is a row on the card: Return opens it.
+- A row that is a folder, a repository or a file has two buttons at its right. One opens the place in Finder. One opens
+  a terminal there. For a file, Finder shows the file, and the terminal opens in the file's folder. A click on the name
+  of a file opens it in its default app. A folder and a repository open only with their buttons, or with the keys:
+  Return opens them in Finder, and Shift-Return opens a terminal. A project card has the same buttons and keys.
+- On a card whose note has `columns: 2`, each panel has a copy button. It puts the panel's text on the clipboard, as
+  plain text, for use in other apps.
 
 | Where you are | Key | Where you go |
 | --- | --- | --- |

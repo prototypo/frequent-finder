@@ -87,7 +87,7 @@ struct ApplicationCard: View {
                 }
                 .font(.system(size: 22, weight: .semibold))
                 .padding(.top, 6)
-                Text("← → ⇧↓ go to an app     ↑ ↓ choose     ⏎ open     E edit     T theme     L lightbox     ⇧↑ project card     esc hide")
+                Text("← → ⇧↓ go to an app     ↑ ↓ choose     ⏎ open     \(model.applicationGroups.hasPlaces ? "⇧⏎ terminal     " : "")E edit     T theme     L lightbox     ⇧↑ project card     esc hide")
                     .font(.system(size: 14))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)

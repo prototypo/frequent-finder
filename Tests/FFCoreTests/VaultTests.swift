@@ -541,3 +541,28 @@ private func tempVaults() throws -> Vaults {
     #expect(CardKind.prompt.minutesToWait(last: now.addingTimeInterval(-300), now: now, gap: CardKind.staleGap) == 0)
     #expect(CardKind.prompt.minutesToWait(last: now.addingTimeInterval(-60), now: now, gap: CardKind.staleGap) == 4)
 }
+
+@Test func folderOfAnItemOnTheDisk() throws {
+    let dir = try makeTempDir()
+    try FileManager.default.createDirectory(atPath: dir + "/repo/.git", withIntermediateDirectories: true)
+
+    #expect(Resource(label: "", target: dir).folder == dir)
+    #expect(Resource(label: "", target: dir + "/repo").folder == dir + "/repo")
+    #expect(Resource(label: "", target: dir + "/file.txt").folder == dir)
+    #expect(Resource(label: "", target: "https://example.com").folder == nil)
+    #expect(Resource(label: "", target: "Some Note").folder == nil)
+}
+
+@Test func sectionAsPlainText() {
+    var repo = Resource(label: "the **repo**", target: "https://example.com/repo")
+    repo.detail = "3 commits"
+    let section = NoteSection(title: "Deck", lines: [
+        .text("**Three** commits, see [[Notes|the notes]] and [the site](https://example.com)."),
+        .item(marker: "•", text: "Added a `copy` button, ==new==", indent: 1),
+        .resource(repo, indent: 0),
+        .rule,
+        .image(alt: "A picture", target: "a.png", indent: 0),
+        .table(header: ["A", "B"], rows: [["1", "*2*"]]),
+    ])
+    #expect(section.plainText == "Deck\nThree commits, see the notes and the site.\n  • Added a copy button, new\nthe repo · 3 commits\nA\tB\n1\t2")
+}

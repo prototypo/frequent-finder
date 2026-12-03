@@ -349,6 +349,16 @@ public struct Resource: Hashable, Sendable {
         }
     }
 
+    /// The folder that Finder or a terminal opens for this item: the folder or the repository itself, or the folder
+    /// that a file is in. Nil for an item that is not on the disk.
+    public var folder: String? {
+        switch kind {
+        case .repo, .folder: location
+        case .file: (location as NSString).deletingLastPathComponent
+        case .url, .note, .other: nil
+        }
+    }
+
     /// A list item that is one link: `[label](target)`, `[[Note]]`, `[[Note|label]]`, or a bare web address.
     /// The link's text is the label and the text around the link is the detail. Nil for an item with no link, with several links, with a picture,
     /// or with a link to a heading on the same card (`#id`).
@@ -415,6 +425,33 @@ public struct NoteSection: Equatable, Sendable {
 
     public var resources: [Resource] {
         lines.compactMap { if case .resource(let resource, _) = $0 { resource } else { nil } }
+    }
+
+    /// The title and the lines as plain text, as a card shows them, for the clipboard: no marks for bold, links or
+    /// code. A table has a tab between its cells. A rule and a picture have no words, so they are not there.
+    public var plainText: String {
+        func pad(_ indent: Int) -> String { String(repeating: "  ", count: indent) }
+        let body = lines.compactMap { line -> String? in
+            switch line {
+            case .resource(let resource, let indent):
+                pad(indent) + [resource.label, resource.detail].filter { !$0.isEmpty }.map(Self.plain).joined(separator: " · ")
+            case .item(let marker, let text, let indent): pad(indent) + marker + " " + Self.plain(text)
+            case .heading(_, let text, _), .quote(let text), .term(let text), .text(let text): Self.plain(text)
+            case .definition(let text): "  " + Self.plain(text)
+            case .code(let text): text
+            case .footnote(let id, let text): "[\(id)] " + Self.plain(text)
+            case .table(let header, _, let rows): ([header] + rows).map { $0.map(Self.plain).joined(separator: "\t") }.joined(separator: "\n")
+            case .rule, .image: nil
+            }
+        }
+        return ((title.isEmpty ? [] : [title]) + body).joined(separator: "\n")
+    }
+
+    /// Markdown text as its words only.
+    private static func plain(_ text: String) -> String {
+        let linked = text.replacing(#/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]/#) { String($0.2 ?? $0.1) }
+        let options = AttributedString.MarkdownParsingOptions(allowsExtendedAttributes: true, interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        return (try? AttributedString(markdown: ExtendedMarkdown.inline(linked), options: options)).map { String($0.characters) } ?? text
     }
 
     /// Sorts raw note lines into `Line`s. An item is nested when it starts further right than the item

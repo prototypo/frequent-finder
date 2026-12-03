@@ -347,6 +347,8 @@ struct DetailView: View {
     let isHero: Bool
     /// False on the application card: it has its own keys, and its own line for them.
     var showsKeys = true
+    /// The group that the owner copied a moment ago: its copy button shows a check mark.
+    @State private var copied: Int?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -378,7 +380,7 @@ struct DetailView: View {
             HStack(spacing: 16) {
                 if allFromClaude, !fromScript { fromClaude }
                 Spacer()
-                Text("\(model.onProjects ? "⇧↑ cards     ← → project" : "← → card")     ↑ ↓ choose     ⏎ open     E edit     \(canRun ? "R run again     " : "")T theme     / search     B big board     L lightbox     esc hide" + (webLinks ? "     space mark     W in the Deck     ⇧W all links" : ""))
+                Text("\(model.onProjects ? "⇧↑ cards     ← → project" : "← → card")     ↑ ↓ choose     ⏎ open     \(groups.hasPlaces ? "⇧⏎ terminal     " : "")E edit     \(canRun ? "R run again     " : "")T theme     / search     B big board     L lightbox     esc hide" + (webLinks ? "     space mark     W in the Deck     ⇧W all links" : ""))
                     .font(.system(size: 14))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
@@ -410,7 +412,8 @@ struct DetailView: View {
     }
 
     /// The repositories with open work, side by side over the whole width. Each has the old app's git marks:
-    /// a symbol with a colour, and the state in words, so colour is never the only sign. Return opens a terminal there.
+    /// a symbol with a colour, and the state in words, so colour is never the only sign. Its two buttons open it in Finder
+    /// or in a terminal. Return opens it in Finder, and Shift-Return in a terminal.
     private func looseEnds(_ group: CardGroup) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(group.title.uppercased()).font(.system(size: 13, weight: .semibold)).tracking(1.5).opacity(0.65)
@@ -437,18 +440,17 @@ struct DetailView: View {
                                     .truncationMode(.middle)
                             }
                             Spacer(minLength: 0)
+                            PlaceButtons(resource: resource)
                         }
                         .padding(.vertical, 6)
                         .padding(.horizontal, 10)
                         .background(.white.opacity(isHero && row == model.row ? 0.2 : 0), in: .rect(cornerRadius: 8))
                         .contentShape(.rect)
                         .id("row \(row)")
-                        .onTapGesture {
-                            model.row = row
-                            model.activate()
-                        }
-                        .accessibilityElement(children: .combine)
-                        .accessibilityAddTraits(isHero && row == model.row ? [.isButton, .isSelected] : .isButton)
+                        // A click chooses the repository. Its buttons open it.
+                        .onTapGesture { model.row = row }
+                        .accessibilityElement(children: .contain)
+                        .accessibilityAddTraits(isHero && row == model.row ? .isSelected : [])
                     }
                 }
             }
@@ -497,6 +499,24 @@ struct DetailView: View {
                             Text(group.title.uppercased()).tracking(1.5).opacity(0.65)
                         }
                         if group.fromClaude, !allFromClaude { fromClaude }
+                        if twoColumns {
+                            // Each panel of a card in two columns: its words go to the clipboard, for use in other apps.
+                            Spacer(minLength: 0)
+                            Button {
+                                model.copy(group)
+                                copied = group.id
+                                Task {
+                                    try? await Task.sleep(for: .seconds(1.5))
+                                    if copied == group.id { copied = nil }
+                                }
+                            } label: {
+                                Image(systemName: copied == group.id ? "checkmark" : "doc.on.doc").font(.system(size: 15)).frame(width: 34, height: 28)
+                                    .background(.white.opacity(0.15), in: .rect(cornerRadius: 6)).contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Copy the text")
+                            .accessibilityLabel(copied == group.id ? "Copied" : "Copy the text of \(group.title)")
+                        }
                     }
                     .font(.system(size: 13, weight: .semibold))
                     // A group where every row has a small line is a list of headlines: its rows have no symbol.
@@ -532,14 +552,15 @@ struct LineView: View {
             let row = line.row ?? 0
             // A task that was finished after the card was made: it stays, crossed out, until the card is made again.
             let done = DeckModel.taskID(of: resource).map { !model.isOpenTask($0) } ?? false
-            RowView(label: inline(resource.label), detail: done ? AttributedString("Done") : resource.detail.isEmpty ? nil : inline(resource.detail), isDone: done, isMarked: isHero && model.markedLinks.contains(resource.location), kind: resource.kind, showsSymbol: symbols, isSelected: isHero && row == model.row, git: model.git[resource.location])
+            RowView(label: inline(resource.label), detail: done ? AttributedString("Done") : resource.detail.isEmpty ? nil : inline(resource.detail), isDone: done, isMarked: isHero && model.markedLinks.contains(resource.location), kind: resource.kind, showsSymbol: symbols, isSelected: isHero && row == model.row, git: model.git[resource.location], place: resource.folder == nil ? nil : resource)
                 .padding(.leading, CGFloat(indent) * 24)
                 // Text, not the bare number: the groups and lines around it already use numbers as their
                 // identity, and the scroll view would go to one of those instead.
                 .id("row \(row)")
                 .onTapGesture {
                     model.row = row
-                    model.activate()
+                    // A folder or a repository has no app of its own: a click chooses it, and its buttons open it.
+                    if resource.kind != .folder, resource.kind != .repo { model.activate() }
                 }
         case .item(let marker, let text, let indent):
             HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -708,6 +729,8 @@ struct RowView: View {
     let showsSymbol: Bool
     let isSelected: Bool
     let git: GitStatus?
+    /// The row when it is on the disk: a folder, a repository or a file. It then has the two buttons at its right.
+    var place: Resource? = nil
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -734,13 +757,16 @@ struct RowView: View {
                 // In a group whose rows have no symbols, the mark is here.
                 if !showsSymbol { gitMark(git) }
             }
+            if let place { PlaceButtons(resource: place) }
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, place == nil ? 8 : 4)
         .padding(.horizontal, 12)
         .background(.white.opacity(isSelected ? 0.2 : 0), in: .rect(cornerRadius: 8))
         .contentShape(.rect)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        // A row with buttons keeps them as buttons of their own for VoiceOver.
+        .accessibilityElement(children: place == nil ? .combine : .contain)
+        .accessibilityAddTraits(place == nil ? .isButton : [])
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     /// The old app's git mark: an orange pencil for changed files, a green check mark for a clean repository.
@@ -757,5 +783,38 @@ struct RowView: View {
         case .note: "note.text"
         case .other: "arrow.up.forward.app"
         }
+    }
+}
+
+/// The two buttons at the right of a row that is on the disk: its folder in Finder, and a terminal there.
+/// A folder and a repository open only with these. A file also opens in its default app, with a click on its name.
+struct PlaceButtons: View {
+    @Environment(DeckModel.self) private var model
+    let resource: Resource
+
+    var body: some View {
+        HStack(spacing: 6) {
+            button("folder", resource.kind == .file ? "Show in Finder" : "Open in Finder", .finder)
+            button("terminal", resource.kind == .file ? "Open a terminal in its folder" : "Open a terminal here", .terminal)
+        }
+    }
+
+    private func button(_ symbol: String, _ help: String, _ place: DeckModel.Place) -> some View {
+        Button {
+            model.openPlace(resource, place)
+        } label: {
+            Image(systemName: symbol).font(.system(size: 15)).frame(width: 34, height: 28)
+                .background(.white.opacity(0.15), in: .rect(cornerRadius: 6)).contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel("\(help): \(resource.label)")
+    }
+}
+
+extension [CardGroup] {
+    /// A row of these groups is on the disk: the keys line names Shift-Return, for a terminal.
+    var hasPlaces: Bool {
+        contains { $0.lines.contains { if case .resource(let resource, _) = $0.line { resource.folder != nil } else { false } } }
     }
 }
