@@ -37,8 +37,56 @@ private func write(_ text: String, _ url: URL) throws {
     let layout = ApplicationLayout(project: file("Alpha", "---\nleft: \"WEB\"\nright: none\ndown: Terminal\n---\n"), standard: nil)
     #expect(layout.apps == [.left: .web, .down: .terminal] && layout.messages.isEmpty)
     let unknown = ApplicationLayout(project: file("Alpha", "---\nleft: sidebar\ndown: board\n---\n"), standard: nil)
-    #expect(unknown.apps == [.down: .board])
-    #expect(unknown.messages.count == 1 && unknown.messages[0].contains("sidebar") && unknown.messages[0].contains("Applications/Alpha.md"))
+    // A word that is no app of the Deck is the name of a real app.
+    #expect(unknown.apps == [.left: .real("sidebar"), .down: .board] && unknown.messages.isEmpty)
+}
+
+@Test func aWordThatIsNoDeckAppIsARealApp() {
+    let layout = ApplicationLayout(project: file("Alpha", "---\nleft: board\nright: Safari\nright window: own\n---"), standard: nil)
+    #expect(layout.apps == [.left: .board, .right: .real("Safari")])
+    #expect(layout.messages.isEmpty && layout.setBy == "Applications/Alpha")
+    #expect(layout.ordered == [.board, .real("Safari"), .terminal, .web])
+    #expect(DeckApp.real("Safari") == .real("safari") && DeckApp.real("Safari").isReal && !DeckApp.web.isReal)
+}
+
+@Test func aRealAppThatIsNotOnThisMac() {
+    let layout = ApplicationLayout(project: file("Alpha", "---\nleft: board\nright: Safarii\n---"), standard: nil, isOnThisMac: { _ in false })
+    #expect(layout.apps == [.left: .board])
+    #expect(layout.messages == ["Applications/Alpha.md: no app with the name “Safarii” is on this Mac, so `right` is empty. The words for the Deck's own apps are board, terminal, web and none."])
+}
+
+@Test func theWindowWord() {
+    let shared = ApplicationLayout(project: file("Alpha", "---\nright: Slack\nright window: shared\n---"), standard: nil)
+    #expect(shared.apps.isEmpty)
+    #expect(shared.messages == ["Applications/Alpha.md: “shared” is not a word for `right window`. The word is own. `right` is empty."])
+    // The word in a different letter case, and a Deck app with the property: no message.
+    let fine = ApplicationLayout(project: file("Alpha", "---\nleft: board\nleft window: shared\nright: Slack\nright window: OWN\n---"), standard: nil)
+    #expect(fine.apps == [.left: .board, .right: .real("Slack")] && fine.messages.isEmpty)
+}
+
+@Test func aRealAppInTwoPositions() {
+    let layout = ApplicationLayout(project: file("Alpha", "---\nleft: Safari\nright: safari\n---"), standard: nil)
+    #expect(layout.apps == [.left: .real("Safari")])
+    #expect(layout.messages == ["Applications/Alpha.md: safari is in two positions. It stays at `left`, and `right` is empty."])
+}
+
+@Test func theWordsOfTodayWin() {
+    let layout = ApplicationLayout(project: file("Alpha", "---\nleft: TERMINAL\ndown: Terminal.app\n---"), standard: nil)
+    #expect(layout.apps == [.left: .terminal, .down: .real("Terminal.app")])
+}
+
+@Test func whichFileSetsThePositions() {
+    #expect(ApplicationLayout(project: nil, standard: nil).setBy == nil)
+    let standard = file("Default", "---\nright: web\n---")
+    #expect(ApplicationLayout(project: file("Alpha", "Own text."), standard: standard).setBy == "Applications/Default")
+}
+
+@Test func movesFromARealApp() {
+    // The file changed while the window showed, and the app has no position now: Shift-up still goes back.
+    let layout = ApplicationLayout(apps: [.left: .board])
+    #expect(layout.place(after: .up, from: .app(.real("Safari"))) == .card)
+    #expect(layout.place(after: .left, from: .app(.real("Safari"))) == .app(.real("Safari")))
+    #expect(ApplicationLayout(apps: [.right: .real("Safari")]).place(after: .right, from: .card) == .app(.real("safari")))
 }
 
 @Test func anAppInTwoPositions() {
@@ -102,4 +150,27 @@ private func write(_ text: String, _ url: URL) throws {
     drops.append(gate.drops(isRepeat: false))
     drops.append(gate.drops(isRepeat: true))
     #expect(drops == [false, false, true, true, false, false])
+}
+
+@Test func whereARowOpens() {
+    let ids = ["safari": "com.apple.Safari", "iterm": "com.googlecode.iterm2"]
+    let id: (String) -> String? = { ids[$0.lowercased()] }
+    let both = ApplicationLayout(apps: [.left: .web, .right: .real("Safari")], setBy: "Applications/Alpha")
+    // A real app at a position comes before the web card.
+    #expect(both.target(openerID: "com.apple.safari", isWebLink: true, bundleID: id) == .window(.real("Safari")))
+    #expect(both.target(openerID: "org.mozilla.firefox", isWebLink: true, bundleID: id) == .webCard)
+    #expect(both.target(openerID: "com.apple.TextEdit", isWebLink: false, bundleID: id) == .outside)
+    #expect(both.target(openerID: nil, isWebLink: false, bundleID: id) == .outside)
+    // The Deck's own layout is set by no file: a link opens outside, as before.
+    #expect(ApplicationLayout().target(openerID: "com.apple.Safari", isWebLink: true, bundleID: id) == .outside)
+    // A file with no web position.
+    #expect(ApplicationLayout(apps: [.left: .board], setBy: "Applications/Default").target(openerID: nil, isWebLink: true, bundleID: id) == .outside)
+}
+
+@Test func theShiftArrowsThatLeaveAWebPage() {
+    #expect(BelowMove.up.leavesPage(below: .app(.web), onProjects: true))
+    #expect(BelowMove.down.leavesPage(below: nil, onProjects: false))
+    #expect(!BelowMove.up.leavesPage(below: nil, onProjects: false))
+    #expect(!BelowMove.down.leavesPage(below: .app(.web), onProjects: true))
+    #expect(!BelowMove.left.leavesPage(below: .app(.web), onProjects: true) && !BelowMove.right.leavesPage(below: nil, onProjects: false))
 }

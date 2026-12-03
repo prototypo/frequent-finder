@@ -113,6 +113,15 @@ struct RootView: View {
                             .zIndex(3)
                             .id("terminal \(card.name)")
                     }
+                    // The window card of a real app: the Deck's part of it. The real window sits in front of it.
+                    if let app = model.shownRealApp {
+                        WindowCard(card: card, app: app)
+                            .frame(width: width * 0.86, height: height * 0.8)
+                            .clipShape(.rect(cornerRadius: 16))
+                            .shadow(color: .black.opacity(0.5), radius: 40, x: 16, y: 30)
+                            .zIndex(3)
+                            .transition(.move(edge: edge(of: .real(app))).combined(with: .opacity))
+                    }
                 } else if !model.onProjects {
                     // The top level: a tab says that the project cards are one level down.
                     if model.firstProject < model.count {

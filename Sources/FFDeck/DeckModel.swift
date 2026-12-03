@@ -37,6 +37,21 @@ final class DeckModel {
     var below: Below?
     /// The application card of each project card, by the card's name in lower case. `reload` reads them.
     private(set) var layouts: [String: ApplicationLayout] = [:]
+    /// The project's window of each real app at a position, while the Deck and that app run. The key is the project's
+    /// name and the app's name, in small letters, with "/" between. Only in memory: macOS gives a window no lasting
+    /// name, so after the Deck starts again it makes a new window. See WindowCard.swift.
+    @ObservationIgnored var heldWindows: [String: (pid: pid_t, window: AXUIElement)] = [:]
+    /// The Deck is at work on a window card: it waits for an app or for a window. A second request does nothing.
+    @ObservationIgnored var startsWindow = false
+    /// The Deck is at work to show a window card again. A second request in that time does nothing.
+    @ObservationIgnored var showsWindowAgain = false
+    /// True puts the Deck's overlay on the level of normal windows, in front of them: it is then the background of a
+    /// real window. False puts it on its own level again, above the menu bar, with the keys. The app delegate sets it.
+    @ObservationIgnored var overlay: (_ behindWindow: Bool) -> Void = { _ in }
+    /// True while the Deck's overlay is on the screen. The app delegate sets it.
+    @ObservationIgnored var overlayShows: () -> Bool = { true }
+    /// The frame of the screen where the Deck's overlay is, as AppKit gives it. The app delegate sets it.
+    @ObservationIgnored var screenFrame: () -> CGRect = { NSScreen.screens.first?.frame ?? .zero }
     /// The terminal of the middle card's project shows. See TerminalView.swift.
     var showsTerminal: Bool { below == .app(.terminal) }
     /// The terminal tabs of each project card that has a terminal now, by the card's name, in the order of their numbers.
@@ -440,6 +455,7 @@ final class DeckModel {
             if jobs != self.jobs { self.jobs = jobs }
             if scripts != self.scripts { self.scripts = scripts }
             if layouts != self.layouts { self.layouts = layouts }
+            forgetWindowsWithNoPosition()
             if board == nil, !bigBoard {
                 hideBoard()
                 // The board that showed is gone: `pmt` deleted it, or the other Mac did.
@@ -547,13 +563,40 @@ final class DeckModel {
         }
         // The application card is the owner's. On a card, a row can be from the AI's note.
         let fromClaude = below == .card ? false : groups(of: card).first { $0.lines.contains { $0.row == row } }?.fromClaude ?? false
-        open {
-            switch resource.kind {
-            case .repo: try Launcher.openTerminal(at: resource.location, app: Vaults.terminal(config: nil))
-            case .note: try Launcher.open(Vaults.obsidianURL(vault: vault(fromClaude), file: resource.location))
-            default: try Launcher.open(resource.location)
+        // What `open` gets: the path of a repository or a file, the address of a note in Obsidian, the address of a link.
+        let item = resource.kind == .note ? Vaults.obsidianURL(vault: vault(fromClaude), file: resource.location) : resource.location
+        // Outside the Deck, as before the Deck had positions: the item opens and the Deck hides.
+        let outside = { [self] in
+            open {
+                if resource.kind == .repo { try Launcher.openTerminal(at: item, app: Vaults.terminal(config: nil)) } else { try Launcher.open(item) }
             }
         }
+        // The owner's rule: an item opens in the project's position for the app that opens it, if the project has one.
+        switch target(of: resource) {
+        case .webCard: openTabs([resource])
+        case .window(let app): showWindow(app, opening: item, else: outside)
+        case .outside: outside()
+        }
+    }
+
+    /// The bundle ID of the app that opens a row: the terminal app of the settings for a repository, Obsidian for a
+    /// note, else the app that macOS opens the file or the link with. Nil when no app opens it.
+    func openerID(of resource: Resource) -> String? {
+        switch resource.kind {
+        case .repo: return Vaults.terminal(config: nil).bundleID
+        case .note: return "md.obsidian"
+        default:
+            // A location is an address with a scheme, or a path on the disk.
+            let url = URL(string: resource.location).flatMap { $0.scheme == nil ? nil : $0 } ?? URL(fileURLWithPath: resource.location)
+            return NSWorkspace.shared.urlForApplication(toOpen: url).flatMap { Bundle(url: $0)?.bundleIdentifier }
+        }
+    }
+
+    /// Where a row of the middle card opens, or a link in its text. A card that is no project card has no
+    /// positions: its items open outside the Deck, as before.
+    func target(of resource: Resource) -> RowTarget {
+        guard let card, card.isProject else { return .outside }
+        return layout(of: card).target(openerID: openerID(of: resource), isWebLink: Self.isWebLink(resource)) { RealApps.bundleID(named: $0) }
     }
 
     /// Shows an open task on its project's board, with the task chosen.
@@ -601,7 +644,13 @@ final class DeckModel {
             anchor = id
             return
         }
-        open { try Launcher.open(url.absoluteString) }
+        let link = Resource(label: url.absoluteString, target: url.absoluteString)
+        let outside = { [self] in open { try Launcher.open(url.absoluteString) } }
+        switch target(of: link) {
+        case .webCard: openTabs([link])
+        case .window(let app): showWindow(app, opening: url.absoluteString, else: outside)
+        case .outside: outside()
+        }
     }
 
     /// The overlay hides only when the thing did open; else the reason shows.
